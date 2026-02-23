@@ -365,3 +365,47 @@ INSERT INTO aaa.dogs (name, enemy_cat_name) VALUES
 	})
 	assert.Nil(t, err)
 }
+
+func TestIncludeAndExcludeObjects(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{
+		SchemaNames:    []string{"aaa", "bbb"},
+		IncludeObjects: []string{"aaa.keep_me", "bbb.exclude_me"},
+		ExcludeObjects: []string{"bbb.exclude_me"},
+	}
+	ctx := context.Background()
+	def := query(`--sql
+CREATE SCHEMA IF NOT EXISTS aaa;
+
+CREATE SCHEMA IF NOT EXISTS bbb;
+
+CREATE TABLE aaa.keep_me (
+  id bigint PRIMARY KEY NOT NULL
+);
+
+CREATE TABLE bbb.exclude_me (
+  id bigint PRIMARY KEY NOT NULL
+);
+	`)
+	expected := query(`--sql
+CREATE SCHEMA IF NOT EXISTS aaa;
+
+CREATE SCHEMA IF NOT EXISTS bbb;
+
+CREATE TABLE aaa.keep_me (
+  id bigint PRIMARY KEY NOT NULL
+);
+	`)
+	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+		if _, err := db.Exec(def); err != nil {
+			return err
+		}
+		result, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, expected, result.String())
+		return nil
+	})
+	assert.Nil(t, err)
+}

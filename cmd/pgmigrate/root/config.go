@@ -50,6 +50,14 @@ also a valid configuration.
       exclude_partitions:
         - public.events
         - "another_schema.logs_*"
+      # Optional object-level filtering. Names should be fully-qualified as
+      # "schema.name". If include_objects is set, only listed objects are
+      # dumped. exclude_objects always takes precedence.
+      include_objects:
+        - public.some_view
+        - another_schema.a_table_name
+      exclude_objects:
+        - public.some_view
       # The file to which to write the dump, defaults to "-" (stdout) if this is
       # relative, it is treated as relative to wherever the "pgmigrate" command
       # is invoked, NOT as relative to this config file.

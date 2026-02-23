@@ -19,6 +19,12 @@ type DumpConfig struct {
 	// `*` globbing (e.g. "*", "public.*", "public.events", "events_*").
 	// Unqualified entries default to the "public" schema.
 	ExcludePartitions []string `yaml:"exclude_partitions"`
+	// Fully-qualified object names (schema.name) to include in the dump. When
+	// set, only listed objects are included.
+	IncludeObjects []string `yaml:"include_objects"`
+	// Fully-qualified object names (schema.name) to exclude from the dump.
+	// Exclusions take precedence over include_objects.
+	ExcludeObjects []string `yaml:"exclude_objects"`
 	// The name of the file to which the dump should be written. if `-`, then
 	// the result will be printed to STDOUT.
 	Out string `yaml:"out"`
@@ -66,6 +72,7 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 	if err := schema.applyPartitionExclusions(); err != nil {
 		return nil, err
 	}
+	schema.ApplyObjectFilters()
 	// Assign dependencies between objects.
 	byName := schema.ObjectsByName()
 	for _, dep := range schema.Dependencies {
@@ -189,6 +196,77 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 
 	schema.Sort()
 	return &schema, nil
+}
+
+func (s *Schema) ApplyObjectFilters() {
+	selector := newObjectSelector(s.DumpConfig.IncludeObjects, s.DumpConfig.ExcludeObjects)
+	if selector.noop() {
+		return
+	}
+	s.Extensions = filterObjects(s.Extensions, selector)
+	s.Domains = filterObjects(s.Domains, selector)
+	s.CompoundTypes = filterObjects(s.CompoundTypes, selector)
+	s.Enums = filterObjects(s.Enums, selector)
+	s.Functions = filterObjects(s.Functions, selector)
+	s.Tables = filterObjects(s.Tables, selector)
+	s.Views = filterObjects(s.Views, selector)
+	s.Data = filterObjects(s.Data, selector)
+
+	includedTables := make(map[string]struct{}, len(s.Tables))
+	for _, table := range s.Tables {
+		includedTables[table.SortKey()] = struct{}{}
+	}
+
+	sequences := make([]*Sequence, 0, len(s.Sequences))
+	for _, sequence := range s.Sequences {
+		tableIncluded := false
+		if sequence.TableName.Valid {
+			key := pgtools.Identifier(sequence.Schema, sequence.TableName.String)
+			_, tableIncluded = includedTables[key]
+		}
+		if selector.keepOwned(sequence.SortKey(), tableIncluded) {
+			sequences = append(sequences, sequence)
+		}
+	}
+	s.Sequences = sequences
+
+	indexes := make([]*Index, 0, len(s.Indexes))
+	for _, index := range s.Indexes {
+		key := pgtools.Identifier(index.Schema, index.TableName)
+		_, tableIncluded := includedTables[key]
+		if selector.keepOwned(index.SortKey(), tableIncluded) {
+			indexes = append(indexes, index)
+		}
+	}
+	s.Indexes = indexes
+
+	constraints := make([]*Constraint, 0, len(s.Constraints))
+	for _, constraint := range s.Constraints {
+		key := pgtools.Identifier(constraint.Schema, constraint.TableName)
+		_, tableIncluded := includedTables[key]
+		if selector.keepOwned(constraint.SortKey(), tableIncluded) {
+			constraints = append(constraints, constraint)
+		}
+	}
+	s.Constraints = constraints
+
+	triggers := make([]*Trigger, 0, len(s.Triggers))
+	for _, trigger := range s.Triggers {
+		tableKey := pgtools.Identifier(trigger.Schema, trigger.TableName)
+		_, tableIncluded := includedTables[tableKey]
+		triggerKey := pgtools.Identifier(trigger.Schema, trigger.Name)
+		if selector.keepOwned(triggerKey, tableIncluded) {
+			triggers = append(triggers, trigger)
+		}
+	}
+	s.Triggers = triggers
+
+	objectsByName := s.ObjectsByName()
+	objectKeys := make(map[string]struct{}, len(objectsByName))
+	for key := range objectsByName {
+		objectKeys[key] = struct{}{}
+	}
+	s.Dependencies = filterDependencies(s.Dependencies, objectKeys)
 }
 
 // Sort orders each type of database objects into creation order. Does not
