@@ -50,6 +50,17 @@ also a valid configuration.
       exclude_partitions:
         - public.events
         - "another_schema.logs_*"
+      # Optional object-level filtering. Entries support simple "*" globbing
+      # (e.g. "*", "public.*", "public.some_*", "some_table"); unqualified
+      # names default to "public". If include_objects is set, only matching
+      # objects (and objects owned by matching tables/views) are dumped.
+      # exclude_objects always takes precedence.
+      include_objects:
+        - public.some_view
+        - "another_schema.app_*"
+      exclude_objects:
+        - public.some_view
+        - "public.temp_*"
       # The file to which to write the dump, defaults to "-" (stdout) if this is
       # relative, it is treated as relative to wherever the "pgmigrate" command
       # is invoked, NOT as relative to this config file.
@@ -60,8 +71,8 @@ also a valid configuration.
       # as default column values that depend on functions, or tables that depend
       # on functions that depend on other tables.
       #
-      # The names of the dependencies should be given as fully-qualified names
-      # including the schema to which they belong.
+      # The names of the dependencies support simple "*" globbing; unqualified
+      # names default to "public".
       dependencies:
         public.some_view: # depends on
           - public.some_function
@@ -72,7 +83,7 @@ also a valid configuration.
       # actual data/rows. this is useful for enums or other tables full of
       # ~constants.
       data:
-        - name: "%_enum" # accepts wildcards using SQL query syntax
+        - name: "*_enum" # accepts "*" globs (or SQL LIKE "%" wildcards)
         - name: "my_example_table" # can also be a literal
           # if not specified, defaults to "*"
           columns:

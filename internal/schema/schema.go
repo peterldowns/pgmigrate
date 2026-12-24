@@ -19,11 +19,21 @@ type DumpConfig struct {
 	// `*` globbing (e.g. "*", "public.*", "public.events", "events_*").
 	// Unqualified entries default to the "public" schema.
 	ExcludePartitions []string `yaml:"exclude_partitions"`
+	// Objects to include in the dump. Entries support simple `*` globbing
+	// (e.g. "*", "public.*", "public.some_view", "users_*"). Unqualified
+	// entries default to the "public" schema. When set, only matching objects
+	// (and objects owned by matching tables/views) are included.
+	IncludeObjects []string `yaml:"include_objects"`
+	// Objects to exclude from the dump. Entries support simple `*` globbing
+	// and unqualified entries default to the "public" schema. Exclusions
+	// always take precedence over include_objects.
+	ExcludeObjects []string `yaml:"exclude_objects"`
 	// The name of the file to which the dump should be written. if `-`, then
 	// the result will be printed to STDOUT.
 	Out string `yaml:"out"`
 	// Any explicit dependencies between database objects, described by their
-	// fully-qualified names e.g., `schema.tablename`.
+	// names (e.g., `schema.tablename`). Supports simple `*` globbing;
+	// unqualified names default to the "public" schema.
 	Dependencies map[string][]string `yaml:"dependencies"`
 	// Rules for dumping table data in the form of INSERT statements.
 	Data []Data `yaml:"data"`
@@ -63,6 +73,9 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 	if err := schema.Load(db); err != nil {
 		return nil, fmt.Errorf("load: %w", err)
 	}
+	if err := schema.applyObjectFilters(); err != nil {
+		return nil, err
+	}
 	if err := schema.applyPartitionExclusions(); err != nil {
 		return nil, err
 	}
@@ -74,16 +87,7 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 			obj.AddDependency(pgtools.Identifier(dep.DependsOn.Schema, dep.DependsOn.Name))
 		}
 	}
-	for name, deps := range config.Dependencies {
-		obj, ok := byName[name]
-		if !ok {
-			// TODO: warn here if the dependency can't be parsed
-			continue
-		}
-		for _, dep := range deps {
-			obj.AddDependency(dep)
-		}
-	}
+	schema.applyConfigDependencies()
 
 	// Add indexes to their owning table and remove them from schema.Index.
 	tablesByName := asMap(schema.Tables)
@@ -434,4 +438,91 @@ func (s *Schema) String() string {
 
 func schemaDefinition(schemaName string) string {
 	return fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s;", pgtools.Identifier(schemaName))
+}
+
+type namedDBObject struct {
+	schema string
+	name   string
+	key    string
+	obj    DBObject
+}
+
+func (s *Schema) namedObjects() []namedDBObject {
+	objects := make(
+		[]namedDBObject, 0,
+		len(s.Extensions)+len(s.Domains)+len(s.CompoundTypes)+len(s.Enums)+
+			len(s.Functions)+len(s.Tables)+len(s.Views)+len(s.Sequences)+
+			len(s.Indexes)+len(s.Constraints)+len(s.Triggers),
+	)
+	for _, obj := range s.Extensions {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Domains {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.CompoundTypes {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Enums {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Functions {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Tables {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Views {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Sequences {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Indexes {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Constraints {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	for _, obj := range s.Triggers {
+		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
+	}
+	return objects
+}
+
+func (s *Schema) applyConfigDependencies() {
+	if len(s.DumpConfig.Dependencies) == 0 {
+		return
+	}
+	objects := s.namedObjects()
+	for targetPattern, depPatterns := range s.DumpConfig.Dependencies {
+		targetPattern = strings.TrimSpace(targetPattern)
+		if targetPattern == "" {
+			continue
+		}
+		for _, target := range objects {
+			if targetPattern != target.key && !matchIdentifierGlob(targetPattern, target.schema, target.name) {
+				continue
+			}
+			for _, depPattern := range depPatterns {
+				depPattern = strings.TrimSpace(depPattern)
+				if depPattern == "" {
+					continue
+				}
+				matched := false
+				for _, depObj := range objects {
+					if depObj.key == target.key {
+						continue
+					}
+					if depPattern == depObj.key || matchIdentifierGlob(depPattern, depObj.schema, depObj.name) {
+						target.obj.AddDependency(depObj.key)
+						matched = true
+					}
+				}
+				if !matched && !strings.ContainsRune(depPattern, '*') {
+					target.obj.AddDependency(depPattern)
+				}
+			}
+		}
+	}
 }

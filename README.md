@@ -564,14 +564,24 @@ dump:
   exclude_partitions:
     - public.events
     - "another_schema.logs_*"
+  # Optional object-level filtering. Entries support simple "*" globbing
+  # (unqualified names default to "public"). If include_objects is set, only
+  # matching objects (and objects owned by matching tables/views) are dumped.
+  # exclude_objects always takes precedence.
+  include_objects:
+    - public.some_view
+    - "another_schema.app_*"
+  exclude_objects:
+    - public.some_view
+    - "public.temp_*"
   # Any explicit dependencies between database objects that are necessary
   # for the dumped schema to apply successfully. You may need to add these
   # explicit dependencies in cases where pgmigrate cannot infer them, such
   # as default column values that depend on functions, or tables that depend
   # on functions that depend on other tables.
   #
-  # The names of the dependencies should be given as fully-qualified names
-  # including the schema to which they belong.
+  # The names of the dependencies support simple "*" globbing; unqualified
+  # names default to "public".
   dependencies:
     public.some_view: # depends on
       - public.some_function
