@@ -88,4 +88,5 @@ func init() {
 	MarkAppliedFlags.IDs = markApplied.Flags().StringArrayP("id", "i", nil, "migration ids of records to mark as applied")
 	MarkAppliedFlags.All = markApplied.Flags().BoolP("all", "a", false, "if true, mark all migrations as applied")
 	markApplied.MarkFlagsMutuallyExclusive("id", "all")
+	registerIDCompletion(markApplied)
 }

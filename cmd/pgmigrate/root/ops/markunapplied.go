@@ -90,4 +90,5 @@ func init() {
 	MarkUnappliedFlags.IDs = markUnapplied.Flags().StringArrayP("id", "i", nil, "migration ids of records to remove")
 	MarkUnappliedFlags.All = markUnapplied.Flags().BoolP("all", "a", false, "if true, remove all migration records")
 	markUnapplied.MarkFlagsMutuallyExclusive("id", "all")
+	registerIDCompletion(markUnapplied)
 }

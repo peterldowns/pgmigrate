@@ -2,7 +2,6 @@ package shared
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -40,23 +39,24 @@ type StateT struct {
 var State StateT
 
 func (state *StateT) Parse() {
+	if err := state.TryParse(); err != nil {
+		panic(err)
+	}
+}
+
+func (state *StateT) TryParse() error {
 	cf := state.Configfile()
 	if !cf.IsSet() {
-		return
+		return nil
 	}
-	file, err := os.OpenFile(cf.Value(), os.O_RDWR, 0o644)
+	contents, err := os.ReadFile(cf.Value())
 	if err != nil {
-		panic(fmt.Errorf("open config: %w", err))
-	}
-	defer file.Close()
-
-	contents, err := io.ReadAll(file)
-	if err != nil {
-		panic(fmt.Errorf("read config: %w", err))
+		return fmt.Errorf("read config: %w", err)
 	}
 	if err := yaml.Unmarshal(contents, &state.Config); err != nil {
-		panic(fmt.Errorf("parse config: %w", err))
+		return fmt.Errorf("parse config: %w", err)
 	}
+	return nil
 }
 
 func (state StateT) Configfile() Variable[string] {
