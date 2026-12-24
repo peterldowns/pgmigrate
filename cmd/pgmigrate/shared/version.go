@@ -2,8 +2,8 @@ package shared
 
 import "fmt"
 
-// These will be set at build time with ldflags, see Justfile for how they're
-// defined and passed.
+// These will be set at build time with ldflags, see .mise/config.toml for how
+// they're defined and passed.
 var (
 	Version = "unknown" //nolint:gochecknoglobals
 	Commit  = "unknown" //nolint:gochecknoglobals

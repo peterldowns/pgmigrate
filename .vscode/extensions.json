@@ -1,7 +1,6 @@
 {
     "recommendations": [
       "golang.go",
-      "skellock.just",
       "timonwong.shellcheck"
     ]
 }

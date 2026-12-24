@@ -11,7 +11,7 @@ venv/
 # created by the vscode debugger
 __debug_bin
 
-# When you run `just build`, it stores the output in bin/
+# When you run `mise run //:build`, it stores the output in bin/
 bin/
 
 # Used while developing
