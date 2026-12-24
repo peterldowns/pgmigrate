@@ -82,15 +82,22 @@ func LoadData(config DumpConfig, db *sql.DB) ([]*Data, error) {
 	var toLoad []*Data
 	for _, d := range config.Data {
 		if strings.Contains(d.Name, "%") {
+			schemas := config.SchemaNames
+			if d.Schema != "" {
+				schemas = []string{d.Schema}
+			}
 			rows, err := db.Query(query(`--sql
 select
-	c.relnamespace::text as schema_name,
+	n.nspname as schema_name,
 	c.relname as name
 from pg_catalog.pg_class c
-where c.relnamespace::text = ANY($1)
+inner join pg_catalog.pg_namespace n
+	on n.oid = c.relnamespace
+where n.nspname = ANY($1)
 and c.relkind in ('r', 't', 'p', 'm', 'v')
+and not c.relispartition
 and c.relname like $2;
-			`), config.SchemaNames, d.Name)
+			`), schemas, d.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -115,9 +122,14 @@ and c.relname like $2;
 				return nil, err
 			}
 		} else {
+			schemaName := d.Schema
+			name := d.Name
+			if schemaName == "" {
+				schemaName, name = pgtools.ParseTableName(d.Name)
+			}
 			toLoad = append(toLoad, &Data{
-				Schema:  d.Schema,
-				Name:    d.Name,
+				Schema:  schemaName,
+				Name:    name,
 				Columns: d.Columns,
 				OrderBy: d.OrderBy,
 				rows:    []any{},

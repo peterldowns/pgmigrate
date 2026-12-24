@@ -96,6 +96,7 @@ join pg_proc proc on proc.oid = tg.tgfoid
 left outer join extensions e on tg.oid = e.oid
 where
 	not tg.tgisinternal
+	and tg.tgparentid = 0
 	and cls.relnamespace::regnamespace::text = ANY($1)
 	and e.oid is null
 order by

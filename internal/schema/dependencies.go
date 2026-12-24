@@ -83,6 +83,7 @@ functions_tables_and_views as (
 	from pg_class
 	-- included:
 	--   'r' == normal tables
+	--   'p' == partitioned table
 	--   'v' == normal view
 	--   'm' == materialized view
 	-- excluded:
@@ -91,10 +92,9 @@ functions_tables_and_views as (
 	--   't' == TOAST table
 	--   'c' == composite type
 	--   'f' == foreign table
-	--   'p' == partitioned table
 	--   'I' == partitioned index
 	-- https://www.postgresql.org/docs/15/catalog-pg-class.html
-	where relkind in ('r', 'v', 'm')
+	where relkind in ('r', 'p', 'v', 'm')
 ),
 filtered as (
 	select
