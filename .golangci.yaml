@@ -138,7 +138,3 @@ issues:
   exclude-rules: []
   max-same-issues: 10000
   max-issues-per-linter: 10000
-  exclude-dirs-use-default: false
-  exclude-dirs:
-    - ^/nix/store/.*
-    - .*/.toolchain-*/.*

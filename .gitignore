@@ -5,26 +5,14 @@ __pycache__
 # Python environments
 venv/
 
-# Used to store modules and caches
-.toolchain/
-
-# direnv uses this for flakes and for python
-.direnv/
-
 # macos
 .DS_Store
 #
 # created by the vscode debugger
 __debug_bin
 
-# When you run `nix-build`, it symlinks the outputs at ./result -> <nix store path>
-result
-
-# When you run `just build`, it stores the output in bin/
+# When you run `mise run //:build`, it stores the output in bin/
 bin/
-
-# The direnv use_flake integration seems to put content here
-.direnv/
 
 # Used while developing
 tmp/

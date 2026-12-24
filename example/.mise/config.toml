@@ -1,0 +1,28 @@
+# Tasks scoped to //example.
+# https://mise.jdx.dev/tasks/monorepo.html
+
+[tasks.reset-db]
+description = "Destroy and recreate the appdb postgres container"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+docker compose down -v
+docker compose up -d appdb
+'''
+
+[tasks.migrate]
+description = "Apply migrations and dump schema.sql"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+pgmigrate migrate
+pgmigrate dump
+'''
+
+[tasks.run]
+description = "Run the example app server"
+run = "go run ."
+
+[tasks.test]
+description = "Run example tests"
+run = "go test ./... -count=1 -race"

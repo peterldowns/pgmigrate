@@ -59,14 +59,6 @@ Visit [the latest Github release](https://github.com/peterldowns/pgmigrate/relea
 - [linux-amd64](https://github.com/peterldowns/pgmigrate/releases/latest/download/pgmigrate-linux-amd64)
 - [linux-arm64](https://github.com/peterldowns/pgmigrate/releases/latest/download/pgmigrate-linux-arm64)
 
-#### Nix (flakes):
-```bash
-# run it
-nix run github:peterldowns/pgmigrate -- --help
-# install it
-nix profile install --refresh github:peterldowns/pgmigrate
-```
-
 #### Docker:
 The prebuilt docker container is `ghcr.io/peterldowns/pgmigrate` and each
 version is properly tagged. You may reference this in a kubernetes config

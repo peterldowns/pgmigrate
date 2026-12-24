@@ -1,0 +1,140 @@
+# https://mise.jdx.dev/tasks/monorepo.html
+monorepo_root = true
+min_version = { soft = "2026.11.16" }
+
+[monorepo]
+config_roots = [
+  "example",
+]
+# Keep each config root's lockfile next to its config. Left unset, mise
+# 2027.6.0 moves them into one mise.lock at the repo root.
+lockfile = false
+
+# https://mise.jdx.dev/configuration/settings.html
+[settings]
+experimental = true
+activate_aggressive = true
+# For security purposes, require a lockfile and only allow installing versions
+# of tools that were released more than 7 days ago.
+# https://mise.jdx.dev/dev-tools/mise-lock.html
+locked = true
+minimum_release_age = "7d"
+
+# To update a version of a tool:
+# - edit this file
+# - run `MISE_LOCKED=0 mise install`
+# - run `MISE_LOCKED=0 mise lock <tool>...`, naming each tool you changed as it
+#   appears under [tools].
+# - run `mise install` to confirm the lockfile is valid
+[tools]
+# Keep `golangci-lint` above `go` so the mise-managed install is resolved
+# even if `go install` creates a different binary in GOBIN.
+golangci-lint = "1.64.8"
+go = "1.24.13"
+
+[env]
+_.path = ['./bin']
+REPO_ROOT = "{{config_root}}"
+
+[tasks.build]
+description = "Build pgmigrate"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+ldflags=$(./scripts/golang-ldflags.sh)
+go build -ldflags "$ldflags" -o bin/pgmigrate ./cmd/pgmigrate
+'''
+
+[tasks.test]
+description = "Test all packages"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ $# -eq 0 ]; then
+  set -- ./... ./cmd/pgmigrate/...
+fi
+go test -race -count=1 "$@"
+'''
+
+[tasks.lint]
+description = "Lint pgmigrate"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ $# -eq 0 ]; then
+  set -- ./... ./cmd/pgmigrate/...
+fi
+golangci-lint config verify --config .golangci.yaml
+golangci-lint run --fix --config .golangci.yaml "$@"
+'''
+
+[tasks.tag]
+description = "Tag pgmigrate library with current version"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+raw="$(cat VERSION)"
+git tag "$raw"
+'''
+
+[tasks.tag-cli]
+description = "Tag pgmigrate CLI with current version"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+raw="$(cat VERSION)"
+git tag "cmd/pgmigrate/$raw"
+'''
+
+[tasks.tag-example]
+description = "Tag pgmigrate example with current version"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+raw="$(cat VERSION)"
+git tag "example/$raw"
+'''
+
+[tasks.tidy]
+description = "Tidy all Go modules and sync go.work"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+go mod tidy
+(cd cmd/pgmigrate && go mod tidy)
+(cd example && go mod tidy)
+rm -rf go.work.sum
+go mod tidy
+go work sync
+go mod tidy
+'''
+
+[tasks.update-version]
+description = "Set the VERSION and go.mod versions"
+usage = 'arg "<version>" help="New version string (e.g. v0.5.0)"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+OLD_VERSION="$(cat VERSION)"
+NEW_VERSION="${usage_version}"
+echo "bumping $OLD_VERSION -> $NEW_VERSION"
+echo "$NEW_VERSION" > VERSION
+find . -name 'README.md' -not -path './.git/*' -exec sed -i -e "s/$OLD_VERSION/$NEW_VERSION/g" {} +
+find . -name 'go.mod' -not -path './.git/*' -exec sed -i -e "s/pgmigrate $OLD_VERSION/pgmigrate $NEW_VERSION/g" {} +
+'''
+
+[tasks.build-docker]
+description = "Build local-pgmigrate Docker image tagged with :latest and :$COMMIT_SHA"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+COMMIT_SHA=$(git rev-parse --short HEAD || echo "unknown")
+VERSION=$(cat ./VERSION)
+docker build \
+  --label pgmigrate \
+  --tag local-pgmigrate \
+  --build-arg COMMIT_SHA="$COMMIT_SHA" \
+  --build-arg VERSION="$VERSION" \
+  --file ./Dockerfile \
+  .
+'''
