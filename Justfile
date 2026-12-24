@@ -26,10 +26,6 @@ lint *args='./... ./cmd/pgmigrate/...':
   golangci-lint config verify --config .golangci.yaml
   golangci-lint run --fix --config .golangci.yaml $@
 
-# lint nix files
-lint-nix:
-  find . -name '*.nix' | xargs nixpkgs-fmt
-
 # tag pgtestdb with current version
 tag:
   #!/usr/bin/env zsh

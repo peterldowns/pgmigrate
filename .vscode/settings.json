@@ -4,9 +4,7 @@
     "**/.git": true,
     "**/__debug_bin": true,
     ".go/": true,
-    ".toolchain/": true,
     "bin": true,
-    "result": true,
     "tmp": true
   },
   "explorer.expandSingleFolderWorkspaces": true,
@@ -35,10 +33,6 @@
     "build.directoryFilters": []
   },
   "[go]": {
-    "editor.formatOnSave": true
-  },
-  "nix.formatterPath": "nixpkgs-fmt",
-  "[nix]": {
     "editor.formatOnSave": true
   },
   "sqltools.connections": [
