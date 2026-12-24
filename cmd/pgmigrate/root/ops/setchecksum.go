@@ -88,4 +88,5 @@ pgmigrate ops set-checksum --id 123_example --checksum aaaaaaaaaaaaaaaaaaaaaaaaa
 func init() {
 	SetChecksumFlags.ID = setChecksum.Flags().StringP("id", "i", "", "migration ids of records to update checksums")
 	SetChecksumFlags.Checksum = setChecksum.Flags().StringP("checksum", "c", "", "if true, update the checksum of all migration records")
+	registerIDCompletion(setChecksum)
 }

@@ -163,6 +163,11 @@ schema:
 The CLI ships with documentation and examples built in, please see `pgmigrate
 help` and `pgmigrate help <command>` for more details.
 
+With shell completion enabled, `pgmigrate ops` commands suggest migration IDs
+from the configured migrations directory for both positional arguments and
+`--id` (`-i`). For example, in Bash, run `source <(pgmigrate completion bash)`
+and press Tab after `pgmigrate ops mark-applied `.
+
 ```shell
 # pgmigrate --help
 Docs: https://github.com/peterldowns/pgmigrate

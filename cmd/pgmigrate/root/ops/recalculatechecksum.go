@@ -91,4 +91,5 @@ func init() {
 	RecalculateChecksumFlags.IDs = recalculateChecksum.Flags().StringArrayP("id", "i", nil, "migration ids of records to update checksums")
 	RecalculateChecksumFlags.All = recalculateChecksum.Flags().BoolP("all", "a", false, "if true, update the checksum of all migration records")
 	recalculateChecksum.MarkFlagsMutuallyExclusive("all", "id")
+	registerIDCompletion(recalculateChecksum)
 }
