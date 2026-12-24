@@ -26,12 +26,12 @@ func (l LogAdapter) Log(_ context.Context, level pgmigrate.LogLevel, msg string,
 	}
 	switch level {
 	case pgmigrate.LogLevelDebug:
-		l.Logger.Debug(msg, args...)
+		l.Debug(msg, args...)
 	case pgmigrate.LogLevelInfo:
-		l.Logger.Info(msg, args...)
+		l.Info(msg, args...)
 	case pgmigrate.LogLevelError:
-		l.Logger.Error(msg, args...)
+		l.Error(msg, args...)
 	case pgmigrate.LogLevelWarning:
-		l.Logger.Warn(msg, args...)
+		l.Warn(msg, args...)
 	}
 }

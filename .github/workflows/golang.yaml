@@ -29,17 +29,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: setup-go
-        uses: actions/setup-go@v5
+      - name: setup-mise
+        uses: jdx/mise-action@v5
         with:
-          go-version: 1.24
-          cache: true
-          cache-dependency-path: go.sum
+          version: "2026.11.16"
       - run: go mod download
       - name: test all
         run: go test -count=1 ./... ./cmd/pgmigrate/...
       - name: test all -race
-        run: go test -count=1 -race ./... ./cmd/pgmigrate/...
+        run: mise run //:test
   lint:
     # https://github.com/golangci/golangci-lint-action?tab=readme-ov-file#annotations
     permissions:
@@ -49,19 +47,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: setup-go
-        uses: actions/setup-go@v5
+      - name: setup-mise
+        uses: jdx/mise-action@v5
         with:
-          go-version: 1.24
-          cache: true
-          cache-dependency-path: go.sum
+          version: "2026.11.16"
       - run: go mod download
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6.5.0
+        uses: golangci/golangci-lint-action@v9
         with:
-          install-mode: "binary"
-          version: "v1.64.5"
+          install-mode: "none"
+          version: "v2.14.0"
           verify: true
+          args: --config .golangci.yaml ./... ./cmd/pgmigrate/...
       - name: go mod tidy
         run: go mod tidy
       - name: check for any changes

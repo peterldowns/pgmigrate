@@ -19,6 +19,5 @@ require (
 	github.com/lib/pq v1.10.9
 	github.com/stretchr/testify v1.11.1 // indirect
 	golang.org/x/crypto v0.43.0 // indirect
-	golang.org/x/exp v0.0.0-20251017212417-90e834f514db
 	golang.org/x/text v0.30.0 // indirect
 )

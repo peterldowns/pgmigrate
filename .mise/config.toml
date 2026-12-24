@@ -29,8 +29,8 @@ minimum_release_age = "7d"
 [tools]
 # Keep `golangci-lint` above `go` so the mise-managed install is resolved
 # even if `go install` creates a different binary in GOBIN.
-golangci-lint = "1.64.8"
-go = "1.24.13"
+golangci-lint = "2.14.0"
+go = "1.25.14"
 
 [env]
 _.path = ['./bin']

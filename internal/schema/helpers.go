@@ -1,9 +1,8 @@
 package schema
 
 import (
+	"cmp"
 	"strings"
-
-	"golang.org/x/exp/constraints"
 )
 
 // DBObject is an interface satisifed by [Table], [View], [Enum], etc.
@@ -27,7 +26,7 @@ func query(x string) string {
 
 // asMap turns a slice of objects into a map of objects keyed by their
 // SortKey().
-func asMap[K constraints.Ordered, T Sortable[K]](collections ...[]T) map[K]T {
+func asMap[K cmp.Ordered, T Sortable[K]](collections ...[]T) map[K]T {
 	total := 0
 	for _, obj := range collections {
 		total += len(obj)
