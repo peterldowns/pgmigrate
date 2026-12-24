@@ -14,7 +14,7 @@
   "go.lintTool": "golangci-lint",
   "go.lintFlags": [
     "--config=${workspaceFolder}/.golangci.yaml",
-    "--fast",
+    "--fast-only",
     "--fix"
   ],
   "go.lintOnSave": "workspace",

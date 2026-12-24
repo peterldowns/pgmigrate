@@ -16,7 +16,7 @@ func TestIDFromFilename(t *testing.T) {
 func TestSortByID(t *testing.T) {
 	t.Parallel()
 
-	t.Run("simple example", testcase( //nolint:paralleltest // it is parallel
+	t.Run("simple example", testcase(
 		[]string{
 			"0002_followup",
 			"0001_initial",
@@ -26,7 +26,7 @@ func TestSortByID(t *testing.T) {
 			"0002_followup",
 		},
 	))
-	t.Run("lexicographical ordering", testcase( //nolint:paralleltest // it is parallel
+	t.Run("lexicographical ordering", testcase(
 		[]string{
 			"1_one",
 			"0001_one",
@@ -40,7 +40,7 @@ func TestSortByID(t *testing.T) {
 			"1_one",
 		},
 	))
-	t.Run("more complicated", testcase( //nolint:paralleltest // it is parallel
+	t.Run("more complicated", testcase(
 		[]string{
 			"0001_initial",
 			"002_garbage",

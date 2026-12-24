@@ -1,12 +1,11 @@
 package schema
 
 import (
+	"cmp"
 	"sort"
-
-	"golang.org/x/exp/constraints"
 )
 
-type Sortable[K constraints.Ordered] interface {
+type Sortable[K cmp.Ordered] interface {
 	SortKey() K     // sorted by this, ascending
 	DependsOn() []K // what they depend on
 }
@@ -14,7 +13,7 @@ type Sortable[K constraints.Ordered] interface {
 // Sort a a slice in-place by name, and then return a new slice that is sorted
 // in dependency order. The initial sort makes the dependency-ordered result
 // stable regardless of the initial ordering of the input slice.
-func Sort[K constraints.Ordered, T Sortable[K]](nodes []T) []T {
+func Sort[K cmp.Ordered, T Sortable[K]](nodes []T) []T {
 	// Prepare the initial state for a depth-first traversal off the graph to
 	// find the max-length path for each node.
 	state := &sortState[K, T]{
@@ -52,14 +51,14 @@ func Sort[K constraints.Ordered, T Sortable[K]](nodes []T) []T {
 
 type void struct{}
 
-type sortState[K constraints.Ordered, T Sortable[K]] struct {
+type sortState[K cmp.Ordered, T Sortable[K]] struct {
 	permanent map[K]void
 	temporary map[K]void
 	byKey     map[K]T
 	result    []T
 }
 
-func visit[K constraints.Ordered, T Sortable[K]](state *sortState[K, T], node T) {
+func visit[K cmp.Ordered, T Sortable[K]](state *sortState[K, T], node T) {
 	key := node.SortKey()
 	if _, ok := state.permanent[key]; ok {
 		return
