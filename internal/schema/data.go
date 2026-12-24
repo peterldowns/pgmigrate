@@ -245,8 +245,5 @@ func matchDataGlob(schemaPattern, namePattern, schemaName, tableName string) boo
 	if schemaPattern != "" {
 		return matchStarGlob(schemaPattern, schemaName) && matchStarGlob(namePattern, tableName)
 	}
-	if namePattern == "*" || strings.ContainsRune(namePattern, '.') {
-		return matchIdentifierGlob(namePattern, schemaName, tableName)
-	}
-	return matchStarGlob(namePattern, tableName)
+	return matchIdentifierGlob(namePattern, schemaName, tableName)
 }

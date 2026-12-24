@@ -361,7 +361,49 @@ CREATE TABLE public.z_table (
 );
 	`)
 
-	expected := query(`--sql
+	t.Run("unqualified *_enum defaults to public schema", func(t *testing.T) {
+		t.Parallel()
+		expected := query(`--sql
+CREATE SCHEMA IF NOT EXISTS public;
+
+CREATE SCHEMA IF NOT EXISTS aaa;
+
+CREATE TABLE aaa.role_enum (
+  name text PRIMARY KEY NOT NULL
+);
+
+CREATE TABLE public.z_table (
+  id integer PRIMARY KEY NOT NULL
+);
+
+CREATE TABLE public.a_table (
+  id integer PRIMARY KEY NOT NULL
+);
+
+CREATE TABLE public.status_enum (
+  name text PRIMARY KEY NOT NULL
+);
+
+INSERT INTO public.status_enum (name) VALUES
+('closed'),
+('open')
+;
+		`)
+		config := schema.DumpConfig{
+			SchemaNames: []string{"public", "aaa"},
+			Dependencies: map[string][]string{
+				"a_*": {"z_*"},
+			},
+			Data: []schema.Data{
+				{Name: "*_enum", OrderBy: "name asc"},
+			},
+		}
+		checkSchemaRoundtrip(t, config, original, expected)
+	})
+
+	t.Run("schema-qualified *.*_enum matches across all schemas", func(t *testing.T) {
+		t.Parallel()
+		expected := query(`--sql
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE SCHEMA IF NOT EXISTS aaa;
@@ -391,16 +433,16 @@ INSERT INTO public.status_enum (name) VALUES
 ('closed'),
 ('open')
 ;
-	`)
-
-	config := schema.DumpConfig{
-		SchemaNames: []string{"public", "aaa"},
-		Dependencies: map[string][]string{
-			"a_*": {"z_*"},
-		},
-		Data: []schema.Data{
-			{Name: "*_enum", OrderBy: "name asc"},
-		},
-	}
-	checkSchemaRoundtrip(t, config, original, expected)
+		`)
+		config := schema.DumpConfig{
+			SchemaNames: []string{"public", "aaa"},
+			Dependencies: map[string][]string{
+				"a_*": {"z_*"},
+			},
+			Data: []schema.Data{
+				{Name: "*.*_enum", OrderBy: "name asc"},
+			},
+		}
+		checkSchemaRoundtrip(t, config, original, expected)
+	})
 }
