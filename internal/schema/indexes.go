@@ -170,6 +170,7 @@ pre as (
 where
     x.indislive
     and c.relkind in ('r', 'm', 'p') AND i.relkind in ('i', 'I')
+    and not i.relispartition
 	and n.nspname::text = ANY($1)
 	and e.oid is null
 	and er.oid is null

@@ -14,6 +14,11 @@ type DumpConfig struct {
 	// The names of the postgres schemas to include in the dump, defaults to
 	// "public" if none are specified.
 	SchemaNames []string `yaml:"schema_names"`
+	// Partitioned parent tables whose child partitions (including nested
+	// sub-partitions) should be excluded from the dump. Entries support simple
+	// `*` globbing (e.g. "*", "public.*", "public.events", "events_*").
+	// Unqualified entries default to the "public" schema.
+	ExcludePartitions []string `yaml:"exclude_partitions"`
 	// The name of the file to which the dump should be written. if `-`, then
 	// the result will be printed to STDOUT.
 	Out string `yaml:"out"`
@@ -57,6 +62,9 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 	// Load and parse each of the different types of object from the database for each schema.
 	if err := schema.Load(db); err != nil {
 		return nil, fmt.Errorf("load: %w", err)
+	}
+	if err := schema.applyPartitionExclusions(); err != nil {
+		return nil, err
 	}
 	// Assign dependencies between objects.
 	byName := schema.ObjectsByName()

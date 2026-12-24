@@ -566,6 +566,12 @@ dump:
   schema_names:
     - public
     - another_schema
+  # Partitioned parent tables whose child partitions (including nested
+  # sub-partitions) should be excluded from the dump. Supports simple "*"
+  # globbing (use "*" to exclude all child partitions across all schemas).
+  exclude_partitions:
+    - public.events
+    - "another_schema.logs_*"
   # Any explicit dependencies between database objects that are necessary
   # for the dumped schema to apply successfully. You may need to add these
   # explicit dependencies in cases where pgmigrate cannot infer them, such

@@ -43,6 +43,13 @@ also a valid configuration.
       schema_names:
         - public
         - another_schema
+      # Partitioned parent tables whose child partitions (including nested
+      # sub-partitions) should be excluded from the dump. Supports simple "*"
+      # globbing. Use "*" to exclude all child partitions across all schemas,
+      # or list parent tables (unqualified names default to "public").
+      exclude_partitions:
+        - public.events
+        - "another_schema.logs_*"
       # The file to which to write the dump, defaults to "-" (stdout) if this is
       # relative, it is treated as relative to wherever the "pgmigrate" command
       # is invoked, NOT as relative to this config file.

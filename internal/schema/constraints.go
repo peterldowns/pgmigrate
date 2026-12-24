@@ -46,7 +46,8 @@ func (c *Constraint) AddDependency(dep string) {
 }
 
 func (c Constraint) String() string {
-	return fmt.Sprintf(query(`--sql
+	return fmt.Sprintf(
+		query(`--sql
 ALTER TABLE %s
 ADD CONSTRAINT %s
 %s;
@@ -183,6 +184,8 @@ from
     left outer join extensions e
       on pg_class.oid = e.oid
     where contype in ('c', 'f', 'p', 'u', 'x')
+		and pg_constraint.conparentid = 0
+		and (not pg_class.relispartition or pg_constraint.conislocal)
 		and nspname = ANY($1)
 		and e.oid is null
 order by 1, 3, 2;

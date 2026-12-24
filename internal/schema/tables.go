@@ -9,16 +9,32 @@ import (
 )
 
 type Table struct {
-	OID          int
-	Schema       string
-	Name         string
-	Comment      sql.NullString
-	Columns      []*Column
-	Dependencies []string
-	Indexes      []*Index
-	Constraints  []*Constraint
-	Sequences    []*Sequence
-	Triggers     []*Trigger
+	OID            int
+	Schema         string
+	Name           string
+	Type           string
+	ParentSchema   sql.NullString
+	ParentName     sql.NullString
+	PartitionKey   sql.NullString
+	PartitionBound sql.NullString
+	Comment        sql.NullString
+	Columns        []*Column
+	Dependencies   []string
+	Indexes        []*Index
+	Constraints    []*Constraint
+	Sequences      []*Sequence
+	Triggers       []*Trigger
+}
+
+func (t Table) IsPartition() bool {
+	return t.PartitionBound.Valid && t.ParentSchema.Valid && t.ParentName.Valid
+}
+
+func (t Table) ParentKey() string {
+	if !t.IsPartition() {
+		return ""
+	}
+	return pgtools.Identifier(t.ParentSchema.String, t.ParentName.String)
 }
 
 func (t Table) SortKey() string {
@@ -37,6 +53,9 @@ func (t Table) DependsOn() []string {
 			out = append(out, pgtools.Identifier(trig.ProcSchema, trig.ProcName))
 		}
 	}
+	if t.IsPartition() {
+		out = append(out, t.ParentKey())
+	}
 	return out
 }
 
@@ -49,28 +68,30 @@ func (t Table) String() string {
 	pkIndexes := map[string]bool{}
 	uniqueIndexes := map[string]bool{}
 	implicitSeq := map[string]bool{}
-	for _, c := range t.Columns {
-		isPrimaryKey := false
-		isUnique := false
-		for _, index := range t.Indexes {
-			if len(index.IndexColumns) == 1 && index.IndexColumns[0] == c.Name && index.IsPrimaryKey {
-				pkIndexes[index.SortKey()] = true
-				uniqueIndexes[index.SortKey()] = true
-				isPrimaryKey = true
+	if !t.IsPartition() {
+		for _, c := range t.Columns {
+			isPrimaryKey := false
+			isUnique := false
+			for _, index := range t.Indexes {
+				if len(index.IndexColumns) == 1 && index.IndexColumns[0] == c.Name && index.IsPrimaryKey {
+					pkIndexes[index.SortKey()] = true
+					uniqueIndexes[index.SortKey()] = true
+					isPrimaryKey = true
+				}
 			}
-		}
-		// Only mark a column as unique for an explicit UNIQUE constraint,
-		// not merely for a unique index that may contain expressions.
-		for _, constraint := range t.Constraints {
-			if constraint.Type == "unique" && len(constraint.LocalColumns) == 1 && constraint.LocalColumns[0] == c.Name {
-				uniqueIndexes[constraint.SortKey()] = true
-				isUnique = true
+			// Only mark a column as unique for an explicit UNIQUE constraint,
+			// not merely for a unique index that may contain expressions.
+			for _, constraint := range t.Constraints {
+				if constraint.Type == "unique" && len(constraint.LocalColumns) == 1 && constraint.LocalColumns[0] == c.Name {
+					uniqueIndexes[constraint.SortKey()] = true
+					isUnique = true
+				}
 			}
+			if c.Sequence != nil && (c.Sequence.IsIdentity || c.Sequence.IsIdentityAlways) && (c.IsIdentity || c.IsIdentityAlways) {
+				implicitSeq[c.Sequence.Name] = true
+			}
+			colDefs = append(colDefs, t.columnDef(c, isPrimaryKey, isUnique))
 		}
-		if c.Sequence != nil && (c.Sequence.IsIdentity || c.Sequence.IsIdentityAlways) && (c.IsIdentity || c.IsIdentityAlways) {
-			implicitSeq[c.Sequence.Name] = true
-		}
-		colDefs = append(colDefs, t.columnDef(c, isPrimaryKey, isUnique))
 	}
 	sequenceDef := ""
 	followUps := ""
@@ -83,12 +104,25 @@ func (t Table) String() string {
 			followUps += f.String() + "\n\n"
 		}
 	}
-	tableDef := fmt.Sprintf(query(`--sql
+	var tableDef string
+	if t.IsPartition() {
+		tableDef = fmt.Sprintf(
+			"CREATE TABLE %s PARTITION OF %s %s",
+			pgtools.Identifier(t.Schema, t.Name),
+			t.ParentKey(),
+			t.PartitionBound.String,
+		)
+	} else {
+		tableDef = fmt.Sprintf(query(`--sql
 CREATE TABLE %s (
   %s
-);
-	`), pgtools.Identifier(t.Schema, t.Name), strings.Join(colDefs, ",\n  "))
-	constraintsByName := asMap(t.Constraints)
+)
+		`), pgtools.Identifier(t.Schema, t.Name), strings.Join(colDefs, ",\n  "))
+	}
+	if t.PartitionKey.Valid {
+		tableDef += " PARTITION BY " + t.PartitionKey.String
+	}
+	tableDef += ";"
 
 	if t.Comment.Valid {
 		tableDef += "\n\n" + fmt.Sprintf(
@@ -108,6 +142,7 @@ CREATE TABLE %s (
 		}
 	}
 
+	constraintsByName := asMap(t.Constraints)
 	for _, index := range t.Indexes {
 		if pkIndexes[index.SortKey()] {
 			continue
@@ -182,6 +217,11 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 			&table.OID,
 			&table.Schema,
 			&table.Name,
+			&table.Type,
+			&table.ParentSchema,
+			&table.ParentName,
+			&table.PartitionKey,
+			&table.PartitionBound,
 			&table.Comment,
 			&column.Number,
 			&column.Name,
@@ -218,11 +258,21 @@ with r as (
 		c.oid as oid,
 		c.relname as name,
 		n.nspname as schema,
-		c.relkind as relationtype
+		c.relkind as relationtype,
+		case when c.relispartition then nmsp_parent.nspname end as parent_schema,
+		case when c.relispartition then parent.relname end as parent_name,
+		case when c.relkind = 'p' then pg_catalog.pg_get_partkeydef(c.oid) end as partition_key,
+		case when c.relispartition then pg_catalog.pg_get_expr(c.relpartbound, c.oid, true) end as partition_bound
 	from
 		pg_catalog.pg_class c
 		inner join pg_catalog.pg_namespace n
 		  ON n.oid = c.relnamespace
+		left join pg_catalog.pg_inherits inh
+		  ON c.relispartition and inh.inhrelid = c.oid
+		left join pg_catalog.pg_class parent
+		  ON inh.inhparent = parent.oid
+		left join pg_catalog.pg_namespace nmsp_parent
+		  ON nmsp_parent.oid = parent.relnamespace
 	where c.relkind in ('r', 't', 'p')
 	and n.nspname = ANY($1)
 )
@@ -230,6 +280,11 @@ select
 	r.oid as "table_oid",
 	r.schema as "table_schema",
 	r.name as "table_name",
+	r.relationtype as "table_type",
+	r.parent_schema as "table_parent_schema",
+	r.parent_name as "table_parent_name",
+	r.partition_key as "table_partition_key",
+	r.partition_bound as "table_partition_bound",
 	obj_description(r.oid) as "table_comment",
 	a.attnum as "column_number",
 	a.attname as "name",
