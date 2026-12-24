@@ -81,7 +81,50 @@ func (d Data) String() string {
 func LoadData(config DumpConfig, db *sql.DB) ([]*Data, error) {
 	var toLoad []*Data
 	for _, d := range config.Data {
-		if strings.Contains(d.Name, "%") {
+		if strings.Contains(d.Name, "*") || strings.Contains(d.Schema, "*") {
+			schemas := config.SchemaNames
+			if d.Schema != "" && !strings.Contains(d.Schema, "*") {
+				schemas = []string{d.Schema}
+			}
+			rows, err := db.Query(query(`--sql
+select
+	n.nspname as schema_name,
+	c.relname as name
+from pg_catalog.pg_class c
+inner join pg_catalog.pg_namespace n
+	on n.oid = c.relnamespace
+where n.nspname = ANY($1)
+and c.relkind in ('r', 't', 'p', 'm', 'v')
+and not c.relispartition
+order by n.nspname, c.relname;
+			`), schemas)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var schemaName string
+				var name string
+				if err := rows.Scan(&schemaName, &name); err != nil {
+					return nil, err
+				}
+				if !matchDataGlob(d.Schema, d.Name, schemaName, name) {
+					continue
+				}
+				toLoad = append(toLoad, &Data{
+					Schema:  schemaName,
+					Name:    name,
+					Columns: d.Columns,
+					OrderBy: d.OrderBy,
+					rows:    []any{},
+				})
+			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			if err := rows.Close(); err != nil {
+				return nil, err
+			}
+		} else if strings.Contains(d.Name, "%") {
 			schemas := config.SchemaNames
 			if d.Schema != "" {
 				schemas = []string{d.Schema}
@@ -196,4 +239,14 @@ from %s
 		}
 	}
 	return Sort(toLoad), nil
+}
+
+func matchDataGlob(schemaPattern, namePattern, schemaName, tableName string) bool {
+	if schemaPattern != "" {
+		return matchStarGlob(schemaPattern, schemaName) && matchStarGlob(namePattern, tableName)
+	}
+	if namePattern == "*" || strings.ContainsRune(namePattern, '.') {
+		return matchIdentifierGlob(namePattern, schemaName, tableName)
+	}
+	return matchStarGlob(namePattern, tableName)
 }
