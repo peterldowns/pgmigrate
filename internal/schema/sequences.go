@@ -63,6 +63,25 @@ func sequenceTypeBounds(dataType string) (minVal, maxVal int64) {
 	}
 }
 
+// hasDefaultOptions reports whether the sequence uses PostgreSQL's default
+// parameters for an ascending sequence of its data type (the exact options
+// created by smallserial, serial, and bigserial).
+func (s Sequence) hasDefaultOptions() bool {
+	increment := s.IncrementBy
+	if increment == 0 {
+		increment = 1
+	}
+	if increment != 1 {
+		return false
+	}
+	_, typeMax := sequenceTypeBounds(s.DataType)
+	return s.MinValue == 1 &&
+		s.MaxValue == typeMax &&
+		s.StartValue == 1 &&
+		s.Cache <= 1 &&
+		!s.Cycle
+}
+
 func (s Sequence) String() string {
 	var b strings.Builder
 	b.WriteString("CREATE SEQUENCE ")

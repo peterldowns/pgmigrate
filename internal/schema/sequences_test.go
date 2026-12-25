@@ -231,28 +231,16 @@ CREATE SEQUENCE public.items_code_seq
 	expected := query(`--sql
 CREATE SCHEMA IF NOT EXISTS public;
 
-CREATE SEQUENCE public.items_big_id_seq;
-
 CREATE SEQUENCE public.items_code_seq AS integer INCREMENT BY 5 MINVALUE 100 MAXVALUE 1000 START WITH 150 CACHE 4 CYCLE;
 
-CREATE SEQUENCE public.items_int_id_seq AS integer;
-
-CREATE SEQUENCE public.items_small_id_seq AS smallint;
-
 CREATE TABLE public.items (
-  small_id smallint NOT NULL DEFAULT nextval('items_small_id_seq'::regclass),
-  int_id integer PRIMARY KEY NOT NULL DEFAULT nextval('items_int_id_seq'::regclass),
-  big_id bigint NOT NULL DEFAULT nextval('items_big_id_seq'::regclass),
+  small_id smallserial NOT NULL,
+  int_id serial PRIMARY KEY NOT NULL,
+  big_id bigserial NOT NULL,
   code integer NOT NULL
 );
 
-ALTER SEQUENCE public.items_big_id_seq OWNED BY public.items.big_id;
-
 ALTER SEQUENCE public.items_code_seq OWNED BY public.items.code;
-
-ALTER SEQUENCE public.items_int_id_seq OWNED BY public.items.int_id;
-
-ALTER SEQUENCE public.items_small_id_seq OWNED BY public.items.small_id;
 	`)
 	checkSequenceRoundtrip(t, schema.DumpConfig{SchemaNames: []string{"public"}}, original, expected)
 
