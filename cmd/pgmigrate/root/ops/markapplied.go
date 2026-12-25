@@ -43,7 +43,9 @@ pgmigrate ops mark-applied --all
 		if len(*MarkAppliedFlags.IDs) == 0 && !*MarkAppliedFlags.All {
 			return fmt.Errorf("must pass at least one migration ID with --id or --all")
 		}
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		migrationsDir := shared.State.Migrations()
 		database := shared.State.Database()
 		if err := shared.Validate(database, migrationsDir); err != nil {
@@ -55,7 +57,10 @@ pgmigrate ops mark-applied --all
 		}
 		defer db.Close()
 		dir := os.DirFS(migrationsDir.Value())
-		slogger, mlogger := shared.State.Logger()
+		slogger, mlogger, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		m, err := newMigrator(dir, shared.State.TableName().Value(), mlogger)
 		if err != nil {
 			return err

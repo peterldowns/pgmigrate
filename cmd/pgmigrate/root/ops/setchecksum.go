@@ -48,7 +48,9 @@ pgmigrate ops set-checksum --id 123_example --checksum aaaaaaaaaaaaaaaaaaaaaaaaa
 		if len(missing) > 1 {
 			return fmt.Errorf(`required flags "%s" not set`, strings.Join(missing, `", "`))
 		}
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		migrationsDir := shared.State.Migrations()
 		database := shared.State.Database()
 		if err := shared.Validate(database, migrationsDir); err != nil {
@@ -60,7 +62,10 @@ pgmigrate ops set-checksum --id 123_example --checksum aaaaaaaaaaaaaaaaaaaaaaaaa
 		}
 		defer db.Close()
 		dir := os.DirFS(migrationsDir.Value())
-		slogger, mlogger := shared.State.Logger()
+		slogger, mlogger, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		m, err := newMigrator(dir, shared.State.TableName().Value(), mlogger)
 		if err != nil {
 			return err
