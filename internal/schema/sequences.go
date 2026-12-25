@@ -67,37 +67,21 @@ func sequenceTypeBounds(dataType string) (minVal, maxVal int64) {
 // parameters for an ascending sequence of its data type (the exact options
 // created by smallserial, serial, and bigserial).
 func (s Sequence) hasDefaultOptions() bool {
-	increment := s.IncrementBy
-	if increment == 0 {
-		increment = 1
-	}
-	if increment != 1 {
-		return false
-	}
-	_, typeMax := sequenceTypeBounds(s.DataType)
-	return s.MinValue == 1 &&
-		s.MaxValue == typeMax &&
-		s.StartValue == 1 &&
-		s.Cache <= 1 &&
-		!s.Cycle
+	return len(s.optionClauses()) == 0
 }
 
-func (s Sequence) String() string {
-	var b strings.Builder
-	b.WriteString("CREATE SEQUENCE ")
-	b.WriteString(pgtools.Identifier(s.Schema, s.Name))
-
-	if s.DataType != "" && s.DataType != "bigint" {
-		b.WriteString(" AS ")
-		b.WriteString(s.DataType)
-	}
+// optionClauses returns the non-default sequence option clauses (INCREMENT BY,
+// MINVALUE, MAXVALUE, START WITH, CACHE, CYCLE) for s relative to PostgreSQL's
+// defaults for its data type and increment direction.
+func (s Sequence) optionClauses() []string {
+	var opts []string
 
 	increment := s.IncrementBy
 	if increment == 0 {
 		increment = 1
 	}
 	if increment != 1 {
-		fmt.Fprintf(&b, " INCREMENT BY %d", increment)
+		opts = append(opts, fmt.Sprintf("INCREMENT BY %d", increment))
 	}
 
 	typeMin, typeMax := sequenceTypeBounds(s.DataType)
@@ -113,19 +97,35 @@ func (s Sequence) String() string {
 	}
 
 	if s.MinValue != defaultMin {
-		fmt.Fprintf(&b, " MINVALUE %d", s.MinValue)
+		opts = append(opts, fmt.Sprintf("MINVALUE %d", s.MinValue))
 	}
 	if s.MaxValue != defaultMax {
-		fmt.Fprintf(&b, " MAXVALUE %d", s.MaxValue)
+		opts = append(opts, fmt.Sprintf("MAXVALUE %d", s.MaxValue))
 	}
 	if s.StartValue != defaultStart {
-		fmt.Fprintf(&b, " START WITH %d", s.StartValue)
+		opts = append(opts, fmt.Sprintf("START WITH %d", s.StartValue))
 	}
 	if s.Cache > 1 {
-		fmt.Fprintf(&b, " CACHE %d", s.Cache)
+		opts = append(opts, fmt.Sprintf("CACHE %d", s.Cache))
 	}
 	if s.Cycle {
-		b.WriteString(" CYCLE")
+		opts = append(opts, "CYCLE")
+	}
+	return opts
+}
+
+func (s Sequence) String() string {
+	var b strings.Builder
+	b.WriteString("CREATE SEQUENCE ")
+	b.WriteString(pgtools.Identifier(s.Schema, s.Name))
+
+	if s.DataType != "" && s.DataType != "bigint" {
+		b.WriteString(" AS ")
+		b.WriteString(s.DataType)
+	}
+	for _, opt := range s.optionClauses() {
+		b.WriteString(" ")
+		b.WriteString(opt)
 	}
 	b.WriteString(";")
 	return b.String()
