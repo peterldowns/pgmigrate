@@ -83,7 +83,6 @@ func (state StateT) LogFormat() Variable[LogFormat] {
 		"log-format",
 		LogFormat(*state.Flags.LogFormat),
 		LogFormat(os.Getenv("PGM_LOGFORMAT")),
-		LogFormat(os.Getenv("PGM_LOG_FORMAT")),
 		state.Config.LogFormat,
 		LogFormatText, // default
 	)
