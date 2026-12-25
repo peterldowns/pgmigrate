@@ -2,6 +2,7 @@ package schema
 
 import (
 	"database/sql"
+	"slices"
 
 	"github.com/peterldowns/pgmigrate/internal/pgtools"
 )
@@ -19,12 +20,15 @@ type Trigger struct {
 }
 
 func (t Trigger) SortKey() string {
-	return pgtools.Identifier(t.TableName, t.Name)
+	// Preserve table/name ordering, disambiguating identical owners across schemas.
+	return pgtools.Identifier(t.TableName, t.Name, t.Schema)
 }
 
 func (t Trigger) DependsOn() []string {
-	out := t.dependencies
-	out = append(out, pgtools.Identifier(t.Schema, t.TableName))
+	out := slices.Clip(t.dependencies)
+	if t.TableName != "" {
+		out = append(out, pgtools.Identifier(t.Schema, t.TableName))
+	}
 	if t.ProcName != "" {
 		out = append(out, pgtools.Identifier(t.ProcSchema, t.ProcName))
 	}
@@ -83,21 +87,23 @@ with extensions as (
 )
 select
 	tg.oid as "oid",
-    cls.relnamespace::regnamespace::text as "schema",
+    n.nspname as "schema",
     tg.tgname "name",
     cls.relname as "table_name",
     pg_get_triggerdef(tg.oid) as  "definition",
-    proc.pronamespace::regnamespace::text as "proc_schema",
+    pn.nspname as "proc_schema",
     proc.proname as "proc_name",
     tg.tgenabled as "enabled"
 from pg_trigger tg
 join pg_class cls on cls.oid = tg.tgrelid
 join pg_proc proc on proc.oid = tg.tgfoid
+join pg_namespace n on n.oid = cls.relnamespace
+join pg_namespace pn on pn.oid = proc.pronamespace
 left outer join extensions e on tg.oid = e.oid
 where
 	not tg.tgisinternal
 	and tg.tgparentid = 0
-	and cls.relnamespace::regnamespace::text = ANY($1)
+	and n.nspname = ANY($1)
 	and e.oid is null
 order by
 	"schema",

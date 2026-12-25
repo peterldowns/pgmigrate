@@ -2,8 +2,8 @@ package schema
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -15,6 +15,7 @@ type Data struct {
 	Name         string   `yaml:"name"`
 	Columns      []string `yaml:"columns"`
 	OrderBy      string   `yaml:"orderBy"`
+	byteaCols    []bool
 	rows         []any
 	dependencies []string
 }
@@ -42,13 +43,17 @@ func (d Data) String() string {
 	if len(d.rows) == 0 || len(d.Columns) == 0 {
 		return ""
 	}
-	prelude := fmt.Sprintf("INSERT INTO %s (%s) VALUES\n", pgtools.Identifier(d.Schema, d.Name), strings.Join(d.Columns, ", "))
+	quotedCols := make([]string, len(d.Columns))
+	for i, col := range d.Columns {
+		quotedCols[i] = pgtools.Identifier(col)
+	}
+	prelude := fmt.Sprintf("INSERT INTO %s (%s) VALUES\n", pgtools.Identifier(d.Schema, d.Name), strings.Join(quotedCols, ", "))
 	rowLen := len(d.Columns)
 	out := prelude
 	for i := 0; i < len(d.rows); i += rowLen {
 		rowValues := d.rows[i : i+rowLen]
 		values := make([]string, 0, len(rowValues))
-		for _, val := range rowValues {
+		for colIdx, val := range rowValues {
 			if val == nil {
 				values = append(values, "null")
 				continue
@@ -59,6 +64,12 @@ func (d Data) String() string {
 				literal = tsToString(tval)
 			case *time.Time:
 				literal = tsToString(*tval)
+			case []byte:
+				if colIdx < len(d.byteaCols) && d.byteaCols[colIdx] {
+					values = append(values, `'\x`+hex.EncodeToString(tval)+`'`)
+					continue
+				}
+				literal = string(tval)
 			case string:
 				literal = tval
 			case *string:
@@ -78,15 +89,7 @@ func (d Data) String() string {
 	return out
 }
 
-func LoadData(config DumpConfig, db *sql.DB) ([]*Data, error) {
-	var toLoad []*Data
-	for _, d := range config.Data {
-		if strings.Contains(d.Name, "*") || strings.Contains(d.Schema, "*") {
-			schemas := config.SchemaNames
-			if d.Schema != "" && !strings.Contains(d.Schema, "*") {
-				schemas = []string{d.Schema}
-			}
-			rows, err := db.Query(query(`--sql
+var dataRelationsQuery = query(`--sql
 select
 	n.nspname as schema_name,
 	c.relname as name
@@ -96,149 +99,174 @@ inner join pg_catalog.pg_namespace n
 where n.nspname = ANY($1)
 and c.relkind in ('r', 't', 'p', 'm', 'v')
 and not c.relispartition
+and c.relname like $2
 order by n.nspname, c.relname;
-			`), schemas)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var schemaName string
-				var name string
-				if err := rows.Scan(&schemaName, &name); err != nil {
-					return nil, err
+`)
+
+// Keep PostgreSQL's LIKE semantics for legacy % patterns (including _ and
+// escapes). Star globs can be expanded directly from loaded tables and views.
+func likeTargets(db *sql.DB, schemas []string, rule Data) ([]*Data, error) {
+	rows, err := db.Query(dataRelationsQuery, schemas, rule.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var targets []*Data
+	for rows.Next() {
+		target := rule
+		target.rows = []any{}
+		if err := rows.Scan(&target.Schema, &target.Name); err != nil {
+			return nil, err
+		}
+		targets = append(targets, &target)
+	}
+	return targets, rows.Err()
+}
+
+// expandDataTargets resolves config.Data rules into concrete relation targets
+// without querying table rows yet, deduplicating overlapping rules in config
+// order so the first matching rule wins.
+func expandDataTargets(config DumpConfig, db *sql.DB, tables []*Table, views []*View) ([]*Data, error) {
+	var targets []*Data
+	seen := make(map[string]struct{})
+	add := func(d *Data) {
+		key := d.SortKey()
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		targets = append(targets, d)
+	}
+	for _, d := range config.Data {
+		switch {
+		case strings.Contains(d.Name, "*") || strings.Contains(d.Schema, "*"):
+			for _, t := range tables {
+				if !t.IsPartition() && matchDataGlob(d.Schema, d.Name, t.Schema, t.Name) {
+					target := d
+					target.Schema, target.Name = t.Schema, t.Name
+					target.rows = []any{}
+					add(&target)
 				}
-				if !matchDataGlob(d.Schema, d.Name, schemaName, name) {
-					continue
+			}
+			for _, v := range views {
+				if matchDataGlob(d.Schema, d.Name, v.Schema, v.Name) {
+					target := d
+					target.Schema, target.Name = v.Schema, v.Name
+					target.rows = []any{}
+					add(&target)
 				}
-				toLoad = append(toLoad, &Data{
-					Schema:  schemaName,
-					Name:    name,
-					Columns: d.Columns,
-					OrderBy: d.OrderBy,
-					rows:    []any{},
-				})
 			}
-			if err := rows.Err(); err != nil {
-				return nil, err
-			}
-			if err := rows.Close(); err != nil {
-				return nil, err
-			}
-		} else if strings.Contains(d.Name, "%") {
+		case strings.Contains(d.Name, "%"):
 			schemas := config.SchemaNames
 			if d.Schema != "" {
 				schemas = []string{d.Schema}
 			}
-			rows, err := db.Query(query(`--sql
-select
-	n.nspname as schema_name,
-	c.relname as name
-from pg_catalog.pg_class c
-inner join pg_catalog.pg_namespace n
-	on n.oid = c.relnamespace
-where n.nspname = ANY($1)
-and c.relkind in ('r', 't', 'p', 'm', 'v')
-and not c.relispartition
-and c.relname like $2;
-			`), schemas, d.Name)
+			matched, err := likeTargets(db, schemas, d)
 			if err != nil {
 				return nil, err
 			}
-			for rows.Next() {
-				var schemaName string
-				var name string
-				if err := rows.Scan(&schemaName, &name); err != nil {
-					return nil, err
-				}
-				toLoad = append(toLoad, &Data{
-					Schema:  schemaName,
-					Name:    name,
-					Columns: d.Columns,
-					OrderBy: d.OrderBy,
-					rows:    []any{},
-				})
+			for _, target := range matched {
+				add(target)
 			}
-			if err := rows.Err(); err != nil {
-				return nil, err
+		default:
+			target := d
+			if target.Schema == "" {
+				target.Schema, target.Name = pgtools.ParseTableName(d.Name)
 			}
-			if err := rows.Close(); err != nil {
-				return nil, err
-			}
-		} else {
-			schemaName := d.Schema
-			name := d.Name
-			if schemaName == "" {
-				schemaName, name = pgtools.ParseTableName(d.Name)
-			}
-			toLoad = append(toLoad, &Data{
-				Schema:  schemaName,
-				Name:    name,
-				Columns: d.Columns,
-				OrderBy: d.OrderBy,
-				rows:    []any{},
-			})
+			target.rows = []any{}
+			add(&target)
 		}
 	}
-	for _, d := range toLoad {
-		cols := strings.Join(d.Columns, ", ")
-		if len(cols) == 0 {
-			cols = "*"
+	return targets, nil
+}
+
+func scanDataTargets(db *sql.DB, targets []*Data) error {
+	for _, target := range targets {
+		if err := scanDataTarget(db, target); err != nil {
+			return err
 		}
-		q := fmt.Sprintf(query(`--sql
+	}
+	return nil
+}
+
+func scanDataTarget(db *sql.DB, target *Data) error {
+	cols := strings.Join(target.Columns, ", ")
+	if cols == "" {
+		cols = "*"
+	}
+	q := fmt.Sprintf(query(`--sql
 select %s
 from %s
-		`), cols, pgtools.Identifier(d.Schema, d.Name))
-		if d.OrderBy != "" {
-			q += "\norder by " + d.OrderBy
-		}
-		rows, err := db.Query(q)
-		if err != nil {
-			return nil, err
-		}
-		columnTypeInfo, err := rows.ColumnTypes()
-		if err != nil {
-			return nil, err
-		}
-		var columnTypes []reflect.Type
-		var columns []string
-		for _, cti := range columnTypeInfo {
-			t := cti.ScanType()
-			t = reflect.PointerTo(t)
-			columnTypes = append(columnTypes, t)
-			columns = append(columns, cti.Name())
-		}
-		d.Columns = columns
+	`), cols, pgtools.Identifier(target.Schema, target.Name))
+	if target.OrderBy != "" {
+		q += "\norder by " + target.OrderBy
+	}
+	rows, err := db.Query(q)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 
-		for rows.Next() {
-			scans := make([]any, len(columnTypes))
-			values := make([]reflect.Value, len(columnTypes))
-			for i := range columnTypes {
-				valuePtr := reflect.New(columnTypes[i])
-				scans[i] = valuePtr.Interface()
-				values[i] = valuePtr.Elem()
-			}
-			if err := rows.Scan(scans...); err != nil {
-				return nil, fmt.Errorf("scan failure: %w", err)
-			}
-			ifaces := make([]any, len(values))
-			for i := range values {
-				v := values[i]
-				if v.IsNil() {
-					ifaces[i] = nil
-				} else {
-					ifaces[i] = v.Elem().Interface()
-				}
-			}
-			d.rows = append(d.rows, ifaces...)
+	columns, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	columnTypes, err := rows.ColumnTypes()
+	if err != nil {
+		return err
+	}
+	byteaCols := make([]bool, len(columnTypes))
+	for i, colType := range columnTypes {
+		byteaCols[i] = strings.EqualFold(colType.DatabaseTypeName(), "BYTEA")
+	}
+	// database/sql scans into *any using the driver's native value, including
+	// nil for SQL NULL. Only the scan destinations are reused between rows.
+	values := make([]any, len(columns))
+	dest := make([]any, len(columns))
+	for i := range values {
+		dest[i] = &values[i]
+	}
+	target.Columns = columns
+	target.byteaCols = byteaCols
+	for rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return fmt.Errorf("scan failure: %w", err)
 		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
+		target.rows = append(target.rows, values...)
+	}
+	return rows.Err()
+}
+
+func LoadData(config DumpConfig, db *sql.DB) ([]*Data, error) {
+	if len(config.Data) == 0 {
+		return []*Data{}, nil
+	}
+	if len(config.SchemaNames) == 0 {
+		config.SchemaNames = []string{DefaultSchema}
+	}
+	var tables []*Table
+	var views []*View
+	for _, d := range config.Data {
+		if strings.Contains(d.Name, "*") || strings.Contains(d.Schema, "*") {
+			var err error
+			if tables, err = LoadTables(config, db); err != nil {
+				return nil, err
+			}
+			if views, err = LoadViews(config, db); err != nil {
+				return nil, err
+			}
+			break
 		}
 	}
-	return Sort(toLoad), nil
+	targets, err := expandDataTargets(config, db, tables, views)
+	if err != nil {
+		return nil, err
+	}
+	if err := scanDataTargets(db, targets); err != nil {
+		return nil, err
+	}
+	return Sort(targets), nil
 }
 
 func matchDataGlob(schemaPattern, namePattern, schemaName, tableName string) bool {

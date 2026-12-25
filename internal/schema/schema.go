@@ -70,7 +70,7 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 	}
 	schema := Schema{DumpConfig: config}
 	// Load and parse each of the different types of object from the database for each schema.
-	if err := schema.Load(db); err != nil {
+	if err := schema.loadObjects(db); err != nil {
 		return nil, fmt.Errorf("load: %w", err)
 	}
 	if err := schema.applyObjectFilters(); err != nil {
@@ -79,120 +79,179 @@ func Parse(config DumpConfig, db *sql.DB) (*Schema, error) {
 	if err := schema.applyPartitionExclusions(); err != nil {
 		return nil, err
 	}
-	// Assign dependencies between objects.
-	byName := schema.ObjectsByName()
-	for _, dep := range schema.Dependencies {
+	if err := scanDataTargets(db, schema.Data); err != nil {
+		return nil, fmt.Errorf("load: data: %w", err)
+	}
+	// Dependencies are attached before linking owned objects onto their tables so
+	// that config dependencies can name indexes, constraints, sequences, and triggers.
+	schema.applyCatalogDependencies()
+	schema.applyConfigDependencies()
+	schema.linkOwnedObjects()
+	schema.linkDataDependencies()
+	schema.Sort()
+	return &schema, nil
+}
+
+// applyCatalogDependencies assigns the dependencies between objects that were
+// loaded from the database.
+func (s *Schema) applyCatalogDependencies() {
+	byName := s.ObjectsByName()
+	for _, dep := range s.Dependencies {
 		objName := pgtools.Identifier(dep.Object.Schema, dep.Object.Name)
 		if obj, ok := byName[objName]; ok {
 			obj.AddDependency(pgtools.Identifier(dep.DependsOn.Schema, dep.DependsOn.Name))
 		}
 	}
-	schema.applyConfigDependencies()
+}
 
-	// Add indexes to their owning table and remove them from schema.Index.
-	tablesByName := asMap(schema.Tables)
-	indexesByName := asMap(schema.Indexes)
-	indexes := []*Index{}
-	for _, index := range schema.Indexes {
-		tableName := pgtools.Identifier(index.Schema, index.TableName)
-		if table, ok := tablesByName[tableName]; ok {
+// linkOwnedObjects moves indexes, constraints, sequences and triggers from
+// the schema onto the table that owns them, so that [Table.String] writes each
+// table together with everything it owns. What stays on the schema is written
+// and ordered as a statement of its own:
+//
+//   - foreign keys, which can only be added once both tables exist
+//   - sequences that are not owned by a table
+//   - indexes and triggers on views
+func (s *Schema) linkOwnedObjects() {
+	tables := asMap(s.Tables)
+	ownedBy := make(map[string]string)
+
+	var indexes []*Index
+	for _, index := range s.Indexes {
+		if table, ok := tables[pgtools.Identifier(index.Schema, index.TableName)]; ok {
 			table.Indexes = append(table.Indexes, index)
+			ownedBy[index.SortKey()] = table.SortKey()
 		} else {
 			indexes = append(indexes, index)
 		}
 	}
-	schema.Indexes = indexes
+	s.Indexes = indexes
 
-	constraints := []*Constraint{}
-	for _, con := range schema.Constraints {
-		// Add non-foreign-key constraints to their owning table and remove them from
-		// schema.Constraints, since they can be rendered right after the table definition.
-		if con.ForeignTableName == "" {
-			tableName := pgtools.Identifier(con.Schema, con.TableName)
-			if table, ok := tablesByName[tableName]; ok {
-				table.Constraints = append(table.Constraints, con)
-				continue
-			}
+	var constraints []*Constraint
+	for _, con := range s.Constraints {
+		table, ok := tables[pgtools.Identifier(con.Schema, con.TableName)]
+		if ok && con.Type != "foreign_key" {
+			table.Constraints = append(table.Constraints, con)
+			ownedBy[con.SortKey()] = table.SortKey()
+		} else {
+			constraints = append(constraints, con)
 		}
-		// If the constraint is an index, we've already handled that in the
-		// Indexes case above so just skip it.
-		indexName := pgtools.Identifier(con.Schema, con.Index)
-		if _, ok := indexesByName[indexName]; ok {
-			continue
-		}
-		constraints = append(constraints, con)
 	}
-	schema.Constraints = constraints
+	s.Constraints = constraints
 
-	// Add sequences to their owning table and remove them from
-	// schema.Sequences.
-	sequences := []*Sequence{}
-	for _, seq := range schema.Sequences {
-		if seq.TableName.Valid {
-			tableName := pgtools.Identifier(seq.Schema, seq.TableName.String)
-			if table, ok := tablesByName[tableName]; ok {
-				table.Sequences = append(table.Sequences, seq)
-				if seq.ColumnName.Valid {
-					colName := seq.ColumnName.String
-					for _, col := range table.Columns {
-						if col.Name == colName {
-							col.Sequence = seq
-							break
-						}
-					}
-				}
-				continue
-			}
+	var sequences []*Sequence
+	for _, seq := range s.Sequences {
+		// Postgres requires a sequence to be in the same schema as its owner.
+		table, ok := tables[pgtools.Identifier(seq.Schema, seq.TableName.String)]
+		if ok && seq.TableName.Valid {
+			table.Sequences = append(table.Sequences, seq)
+			ownedBy[seq.SortKey()] = table.SortKey()
+		} else {
+			sequences = append(sequences, seq)
 		}
-		sequences = append(sequences, seq)
 	}
-	schema.Sequences = sequences
+	s.Sequences = sequences
 
-	// Add triggers to their owning table and remove them from schema.Triggers.
-	remTriggers := []*Trigger{}
-	for _, trig := range schema.Triggers {
-		tableName := pgtools.Identifier(trig.Schema, trig.TableName)
-		if table, ok := tablesByName[tableName]; ok {
+	var triggers []*Trigger
+	for _, trig := range s.Triggers {
+		if table, ok := tables[pgtools.Identifier(trig.Schema, trig.TableName)]; ok {
 			table.Triggers = append(table.Triggers, trig)
+			ownedBy[trig.SortKey()] = table.SortKey()
+		} else {
+			triggers = append(triggers, trig)
+		}
+	}
+	s.Triggers = triggers
+
+	if len(ownedBy) > 0 {
+		s.rewriteOwnedDependencies(ownedBy)
+	}
+}
+
+func rewriteDeps(selfKey string, deps []string, ownedBy map[string]string) []string {
+	if len(deps) == 0 {
+		return deps
+	}
+	out := make([]string, 0, len(deps))
+	for _, dep := range deps {
+		if ownerKey, ok := ownedBy[dep]; ok {
+			dep = ownerKey
+		}
+		if dep == selfKey {
 			continue
 		}
-		remTriggers = append(remTriggers, trig)
+		out = append(out, dep)
 	}
-	schema.Triggers = remTriggers
+	return out
+}
 
-	// Inserting data can involve inserting foreign keys, which must respect
-	// foreign key constraints at the time of insertion. So, make sure Data
-	// inserts happen in the same order as the tables they're referencing — a
-	// Data object's SortKey() / Identifier is the same as its underlying table
-	// so we can just look up the table's dependencies.
-	for _, data := range schema.Data {
-		tableId := pgtools.Identifier(data.Schema, data.Name)
-		table, ok := tablesByName[tableId]
+func (s *Schema) rewriteOwnedDependencies(ownedBy map[string]string) {
+	for _, obj := range s.Extensions {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Domains {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.CompoundTypes {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Enums {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Functions {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Tables {
+		tableKey := obj.SortKey()
+		obj.Dependencies = rewriteDeps(tableKey, obj.Dependencies, ownedBy)
+		for _, seq := range obj.Sequences {
+			seq.dependencies = rewriteDeps(tableKey, seq.dependencies, ownedBy)
+		}
+		for _, idx := range obj.Indexes {
+			idx.dependencies = rewriteDeps(tableKey, idx.dependencies, ownedBy)
+		}
+		for _, con := range obj.Constraints {
+			con.dependencies = rewriteDeps(tableKey, con.dependencies, ownedBy)
+		}
+		for _, trig := range obj.Triggers {
+			trig.dependencies = rewriteDeps(tableKey, trig.dependencies, ownedBy)
+		}
+	}
+	for _, obj := range s.Views {
+		obj.Dependencies = rewriteDeps(obj.SortKey(), obj.Dependencies, ownedBy)
+	}
+	for _, obj := range s.Sequences {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Indexes {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Constraints {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+	for _, obj := range s.Triggers {
+		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
+	}
+}
+
+// linkDataDependencies orders each table's rows after the rows they refer to.
+// Inserted rows must satisfy the table's foreign keys, so a Data depends on
+// everything its table depends on, and on every table its foreign keys
+// reference. A Data has the same SortKey as its table.
+func (s *Schema) linkDataDependencies() {
+	tables := asMap(s.Tables)
+	for _, data := range s.Data {
+		table, ok := tables[data.SortKey()]
 		if !ok {
 			continue
 		}
 		data.dependencies = table.DependsOn()
-		for _, constraint := range table.Constraints {
-			if constraint.ForeignTableName != "" {
-				data.AddDependency(pgtools.Identifier(constraint.ForeignTableSchema, constraint.ForeignTableName))
+		for _, con := range s.Constraints {
+			if con.Type == "foreign_key" && con.Schema == table.Schema && con.TableName == table.Name {
+				data.AddDependency(pgtools.Identifier(con.ForeignTableSchema, con.ForeignTableName))
 			}
 		}
-		for _, constraint := range schema.Constraints {
-			constraintTableId := pgtools.Identifier(constraint.Schema, constraint.TableName)
-			if tableId == constraintTableId && constraint.ForeignTableName != "" {
-				data.AddDependency(pgtools.Identifier(constraint.ForeignTableSchema, constraint.ForeignTableName))
-			}
-		}
-
-		// if obj, ok := byName[tableId]; ok {
-		// 	for _, dep := range obj.DependsOn() {
-		// 		data.AddDependency(dep)
-		// 	}
-		// }
 	}
-
-	schema.Sort()
-	return &schema, nil
 }
 
 // Sort orders each type of database objects into creation order. Does not
@@ -215,6 +274,17 @@ func (s *Schema) Sort() {
 // Load queries the database and populates the slices of database objects. It
 // does not assign any additional dependencies between the objects.
 func (s *Schema) Load(db *sql.DB) error {
+	if err := s.loadObjects(db); err != nil {
+		return err
+	}
+	if err := scanDataTargets(db, s.Data); err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+	s.Data = Sort(s.Data)
+	return nil
+}
+
+func (s *Schema) loadObjects(db *sql.DB) error {
 	var err error
 	if s.Extensions, err = LoadExtensions(s.DumpConfig, db); err != nil {
 		return fmt.Errorf("extensions: %w", err)
@@ -253,7 +323,7 @@ func (s *Schema) Load(db *sql.DB) error {
 	if s.Dependencies, err = LoadDependencies(s.DumpConfig, db); err != nil {
 		return fmt.Errorf("dependencies: %w", err)
 	}
-	if s.Data, err = LoadData(s.DumpConfig, db); err != nil {
+	if s.Data, err = expandDataTargets(s.DumpConfig, db, s.Tables, s.Views); err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
 	return nil
