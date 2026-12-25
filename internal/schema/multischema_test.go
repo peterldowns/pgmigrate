@@ -43,11 +43,11 @@ CREATE SCHEMA IF NOT EXISTS schema1;
 CREATE SCHEMA IF NOT EXISTS schema2;
 
 CREATE TABLE schema2.table2 (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE schema1.table1 (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 	`)
 	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
@@ -85,16 +85,16 @@ CREATE SCHEMA IF NOT EXISTS schema2;
 CREATE SCHEMA IF NOT EXISTS schema3;
 
 CREATE TABLE schema1.cats (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE schema2.cats (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   owned_by text
 );
 
 CREATE TABLE schema3.people (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 ALTER TABLE schema2.cats
@@ -144,16 +144,16 @@ CREATE SCHEMA IF NOT EXISTS bbb;
 CREATE SCHEMA IF NOT EXISTS ccc;
 
 CREATE TABLE aaa.a1 (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE bbb.b1 (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   a1_name text NOT NULL REFERENCES aaa.a1 (name)
 );
 
 CREATE TABLE ccc.c1 (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   b1_name text NOT NULL REFERENCES bbb.b1 (name)
 );
 	`)
@@ -166,11 +166,11 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS ccc;
 
 CREATE TABLE aaa.a1 (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE ccc.c1 (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   b1_name text NOT NULL
 );
 
@@ -236,19 +236,19 @@ CREATE SCHEMA IF NOT EXISTS "UPPERCASE";
 CREATE SCHEMA IF NOT EXISTS "null";
 
 CREATE TABLE "UPPERCASE".cats (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE "mixedCaseSchema".dogs (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE "null".fish (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE "schema-with-hyphens".users (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO "UPPERCASE".cats (name) VALUES
@@ -310,12 +310,12 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS bbb;
 
 CREATE TABLE aaa.dogs (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   enemy_cat_name text
 );
 
 CREATE TABLE public.cats (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   created_at timestamp with time zone NOT NULL DEFAULT now()
 );
 
@@ -324,7 +324,7 @@ ADD CONSTRAINT dogs_enemy_cat_name_fkey
 FOREIGN KEY (enemy_cat_name) REFERENCES cats(name);
 
 CREATE TABLE bbb.fish (
-  name text PRIMARY KEY NOT NULL,
+  name text PRIMARY KEY,
   associated_cat_name text,
   associated_dog_name text
 );
@@ -380,11 +380,11 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS bbb;
 
 CREATE TABLE aaa.keep_me (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 );
 
 CREATE TABLE bbb.exclude_me (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 );
 	`)
 	expected := query(`--sql
@@ -393,7 +393,7 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS bbb;
 
 CREATE TABLE aaa.keep_me (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 );
 	`)
 	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {

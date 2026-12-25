@@ -360,10 +360,12 @@ func (p tablePlan) columnDef(c *Column) string {
 	if c.Collation.Valid {
 		def += " COLLATE " + c.Collation.String
 	}
-	if key, ok := p.inlineKeys[c.Name]; ok {
+	key, hasInlineKey := p.inlineKeys[c.Name]
+	if hasInlineKey {
 		def += " " + key
 	}
-	if c.NotNull {
+	impliedNotNull := key == "PRIMARY KEY" || c.IsIdentity || isSerial
+	if c.NotNull && !impliedNotNull {
 		def += " NOT NULL"
 	}
 	switch {
