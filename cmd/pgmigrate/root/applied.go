@@ -22,7 +22,9 @@ command will print nothing and exit successfully.
 	GroupID:          "migrating",
 	TraverseChildren: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		migrations := shared.State.Migrations()
 		database := shared.State.Database()
 		if err := shared.Validate(database, migrations); err != nil {
@@ -30,7 +32,10 @@ command will print nothing and exit successfully.
 		}
 		dir := os.DirFS(migrations.Value())
 
-		slogger, mlogger := shared.State.Logger()
+		slogger, mlogger, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		db, err := shared.OpenDB()
 		if err != nil {
 			return err

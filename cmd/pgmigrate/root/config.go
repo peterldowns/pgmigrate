@@ -103,12 +103,16 @@ also a valid configuration.
 	GroupID:          "dev",
 	TraverseChildren: true,
 	RunE: func(_ *cobra.Command, _ []string) error {
-		logger, _ := shared.State.Logger()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
+		logger, _, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		configfile := shared.State.Configfile()
 
 		logger.Info(configfile.Name(), "is_set", configfile.IsSet(), "value", configfile.Value())
-
-		shared.State.Parse()
 
 		database := shared.State.Database()
 		logformat := shared.State.LogFormat()

@@ -1,16 +1,17 @@
 package shared
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"charm.land/log/v2"
+	"gopkg.in/yaml.v3"
 
 	"github.com/peterldowns/pgmigrate"
 	"github.com/peterldowns/pgmigrate/internal/schema"
@@ -38,13 +39,8 @@ type StateT struct {
 
 var State StateT
 
-func (state *StateT) Parse() {
-	if err := state.TryParse(); err != nil {
-		panic(err)
-	}
-}
-
-func (state *StateT) TryParse() error {
+func (state *StateT) Parse() error {
+	state.Config = Config{}
 	cf := state.Configfile()
 	if !cf.IsSet() {
 		return nil
@@ -53,7 +49,9 @@ func (state *StateT) TryParse() error {
 	if err != nil {
 		return fmt.Errorf("read config: %w", err)
 	}
-	if err := yaml.Unmarshal(contents, &state.Config); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(contents))
+	dec.KnownFields(true)
+	if err := dec.Decode(&state.Config); err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("parse config: %w", err)
 	}
 	return nil
@@ -84,7 +82,7 @@ func (state StateT) LogFormat() Variable[LogFormat] {
 	return NewVariable(
 		"log-format",
 		LogFormat(*state.Flags.LogFormat),
-		LogFormat(os.Getenv("PGM_LOG_FORMAT")),
+		LogFormat(os.Getenv("PGM_LOGFORMAT")),
 		state.Config.LogFormat,
 		LogFormatText, // default
 	)
@@ -110,7 +108,7 @@ func (state StateT) TableName() Variable[string] {
 	)
 }
 
-func (state StateT) Logger() (*log.Logger, LogAdapter) {
+func (state StateT) Logger() (*log.Logger, LogAdapter, error) {
 	var logger *log.Logger
 	format := state.LogFormat().Value()
 	switch format {
@@ -119,9 +117,9 @@ func (state StateT) Logger() (*log.Logger, LogAdapter) {
 	case LogFormatJSON:
 		logger = log.NewWithOptions(os.Stdout, log.Options{Formatter: log.JSONFormatter})
 	default:
-		panic(fmt.Errorf("unknown log format: %s", format))
+		return nil, LogAdapter{}, fmt.Errorf("unknown log format: %s", format)
 	}
-	return logger, LogAdapter{logger}
+	return logger, LogAdapter{logger}, nil
 }
 
 func RepoPath(p string) string {
@@ -129,7 +127,7 @@ func RepoPath(p string) string {
 	if err != nil {
 		return ""
 	}
-	rootConfig := path.Join(strings.TrimSpace(string(root)), p)
+	rootConfig := filepath.Join(strings.TrimSpace(string(root)), p)
 	return CheckPath(rootConfig)
 }
 
@@ -138,7 +136,8 @@ func CheckPath(p string) string {
 	if err != nil {
 		return ""
 	}
-	if _, err := os.Stat(p); err != nil {
+	info, err := os.Stat(p)
+	if err != nil || info.IsDir() {
 		return ""
 	}
 	return p
