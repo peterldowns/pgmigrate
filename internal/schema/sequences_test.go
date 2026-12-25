@@ -234,9 +234,9 @@ CREATE SCHEMA IF NOT EXISTS public;
 CREATE SEQUENCE public.items_code_seq AS integer INCREMENT BY 5 MINVALUE 100 MAXVALUE 1000 START WITH 150 CACHE 4 CYCLE;
 
 CREATE TABLE public.items (
-  small_id smallserial NOT NULL,
-  int_id serial PRIMARY KEY NOT NULL,
-  big_id bigserial NOT NULL,
+  small_id smallserial,
+  int_id serial PRIMARY KEY,
+  big_id bigserial,
   code integer NOT NULL
 );
 

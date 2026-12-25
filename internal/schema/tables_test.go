@@ -137,7 +137,7 @@ CREATE TABLE regional_events_default PARTITION OF regional_events DEFAULT;
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.by_hash (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 ) PARTITION BY HASH (id);
 
 CREATE TABLE public.by_hash_0 PARTITION OF public.by_hash FOR VALUES WITH (modulus 2, remainder 0);
@@ -229,7 +229,7 @@ $function$
 ;
 
 CREATE TABLE public.z_events (
-  id bigint NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint GENERATED ALWAYS AS IDENTITY,
   user_id bigint NOT NULL,
   created timestamp with time zone NOT NULL DEFAULT now(),
   event text NOT NULL,
@@ -269,7 +269,7 @@ CHECK (((code IS NULL) OR (code <> ''::text)));
 CREATE TRIGGER a_events_2025_local_trig AFTER UPDATE ON public.a_events_2025 FOR EACH ROW EXECUTE FUNCTION noop_trigger();
 
 CREATE TABLE public.event_notes (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   event_id bigint NOT NULL,
   event_created timestamp with time zone NOT NULL
 );
@@ -279,7 +279,7 @@ ADD CONSTRAINT event_notes_event_id_event_created_fkey
 FOREIGN KEY (event_id, event_created) REFERENCES z_events(id, created);
 
 CREATE TABLE public.users (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY
 );
 
 ALTER TABLE public.z_events
@@ -534,7 +534,7 @@ func TestPartitionedTableDataDumpAndExclusions(t *testing.T) {
 
 	original := query(`--sql
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.status_enum (name) VALUES ('active'), ('archived');
 
@@ -568,7 +568,7 @@ CREATE TABLE public.events (
 CREATE TABLE public.events_us PARTITION OF public.events FOR VALUES IN ('us');
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.events (region, event) VALUES
@@ -596,7 +596,7 @@ CREATE TABLE public.events (
 ) PARTITION BY LIST (region);
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.status_enum (name) VALUES

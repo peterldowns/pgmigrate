@@ -161,7 +161,7 @@ create table customorders (
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.customorders (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   "offset" integer NOT NULL,
   "primary" text
 );

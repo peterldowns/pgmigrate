@@ -80,12 +80,12 @@ func TestParseDataFilteredBeforeScanning(t *testing.T) {
 		t.Parallel()
 		original := query(`--sql
 CREATE TABLE public.keep_items (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.keep_items (name) VALUES ('b'), ('a');
 
 CREATE TABLE public.drop_items (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.drop_items (name) VALUES ('x');
 		`)
@@ -125,7 +125,7 @@ INSERT INTO public.keep_items (name) VALUES
 		t.Parallel()
 		original := query(`--sql
 CREATE TABLE public.keep_items (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.keep_items (name) VALUES ('a');
 
@@ -159,7 +159,7 @@ func TestParseDataQuotedColumnsAndSelectExpressions(t *testing.T) {
 
 	original := query(`--sql
 CREATE TABLE public.quoted_items (
-  "order" integer PRIMARY KEY NOT NULL,
+  "order" integer PRIMARY KEY,
   "MixedCase" text,
   "select" text NOT NULL,
   created_at timestamp with time zone NOT NULL
@@ -248,25 +248,25 @@ func TestParseDataOverlappingRulesFirstRuleWins(t *testing.T) {
 	t.Parallel()
 	original := query(`--sql
 CREATE TABLE public.item_a (
-  id integer PRIMARY KEY NOT NULL,
+  id integer PRIMARY KEY,
   label text NOT NULL
 );
 INSERT INTO public.item_a (id, label) VALUES (2, 'two'), (1, 'one');
 
 CREATE TABLE public.item_b (
-  id integer PRIMARY KEY NOT NULL,
+  id integer PRIMARY KEY,
   label text NOT NULL
 );
 INSERT INTO public.item_b (id, label) VALUES (2, 'b2'), (1, 'b1');
 
 CREATE TABLE public.itemxa (
-  id integer PRIMARY KEY NOT NULL,
+  id integer PRIMARY KEY,
   label text NOT NULL
 );
 INSERT INTO public.itemxa (id, label) VALUES (1, 'x1');
 
 CREATE TABLE public.other_table (
-  id integer PRIMARY KEY NOT NULL,
+  id integer PRIMARY KEY,
   label text NOT NULL
 );
 INSERT INTO public.other_table (id, label) VALUES (1, 'other');
@@ -316,7 +316,7 @@ func TestParseDataByteaHexEncoding(t *testing.T) {
 
 	original := query(`--sql
 CREATE TABLE public.binary_items (
-  id integer PRIMARY KEY NOT NULL,
+  id integer PRIMARY KEY,
   payload bytea,
   doc_json json,
   doc_jsonb jsonb,

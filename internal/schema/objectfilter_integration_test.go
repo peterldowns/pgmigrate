@@ -55,7 +55,7 @@ $function$
 ;
 
 CREATE TABLE public.keep_table (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   name text NOT NULL
 );
 
@@ -107,11 +107,11 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS bbb;
 
 CREATE TABLE aaa.metrics (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 );
 
 CREATE TABLE public.app_users (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   email text NOT NULL
 );
 
@@ -167,7 +167,7 @@ $function$
 ;
 
 CREATE TABLE public.items (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   name text NOT NULL
 );
 		`)
@@ -194,7 +194,7 @@ $function$
 ;
 
 CREATE TABLE public.items (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   name text NOT NULL
 );
 
@@ -225,7 +225,7 @@ func TestObjectFiltersWithPartitionedTablesAndData(t *testing.T) {
 
 	original := query(`--sql
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.status_enum (name) VALUES ('active'), ('inactive');
 
@@ -246,7 +246,7 @@ INSERT INTO public.events (region, event) VALUES ('us', 'signup');
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.status_enum (name) VALUES
@@ -272,7 +272,7 @@ INSERT INTO public.status_enum (name) VALUES
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 		`)
 		config := schema.DumpConfig{
@@ -304,7 +304,7 @@ CREATE TABLE public.status_enum (
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 		`)
 		config := schema.DumpConfig{
@@ -344,12 +344,12 @@ func TestConfigDependenciesAndDataSupportStarGlobs(t *testing.T) {
 CREATE SCHEMA aaa;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.status_enum (name) VALUES ('open'), ('closed');
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO aaa.role_enum (name) VALUES ('admin'), ('member');
 
@@ -369,19 +369,19 @@ CREATE SCHEMA IF NOT EXISTS public;
 CREATE SCHEMA IF NOT EXISTS aaa;
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE public.z_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.a_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.status_enum (name) VALUES
@@ -409,19 +409,19 @@ CREATE SCHEMA IF NOT EXISTS public;
 CREATE SCHEMA IF NOT EXISTS aaa;
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE public.z_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.a_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO aaa.role_enum (name) VALUES

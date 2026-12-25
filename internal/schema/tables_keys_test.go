@@ -127,7 +127,7 @@ ALTER TABLE redundant ADD UNIQUE (day);
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.redundant (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   "day" text UNIQUE
 );
 
@@ -160,7 +160,7 @@ CREATE TABLE quoted (
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.quoted (
-  "Id" bigint PRIMARY KEY NOT NULL,
+  "Id" bigint PRIMARY KEY,
   "Day" text UNIQUE,
   "offset" integer UNIQUE,
   "a""b" integer UNIQUE,
@@ -190,7 +190,7 @@ ALTER TABLE kept RENAME COLUMN email TO mail;
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.kept (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   mail text
 );
 
