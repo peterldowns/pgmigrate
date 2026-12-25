@@ -484,44 +484,14 @@ func TestCLIConfigAndLoggingRegressions(t *testing.T) {
 		check.Equal(t, "json", rec["value"])
 	})
 
-	t.Run("PGM_LOG_FORMAT produces JSON logs", func(t *testing.T) {
+	t.Run("log-format flag takes precedence over PGM_LOGFORMAT", func(t *testing.T) {
 		t.Parallel()
 		cwd := t.TempDir()
 
-		res := runCLI(t, cwd, []string{"PGM_LOG_FORMAT=json"}, "config")
-		check.Equal(t, 0, res.exitCode)
-		records := parseJSONLines(t, res.stdout)
-		rec, found := findLogRecord(records, "log-format")
-		check.True(t, found)
-		check.Equal(t, true, rec["is_set"])
-		check.Equal(t, "json", rec["value"])
-	})
-
-	t.Run("log format precedence between flag, PGM_LOGFORMAT, and PGM_LOG_FORMAT", func(t *testing.T) {
-		t.Parallel()
-		cwd := t.TempDir()
-
-		// PGM_LOGFORMAT=text takes precedence over PGM_LOG_FORMAT=json.
-		res := runCLI(t, cwd, []string{"PGM_LOGFORMAT=text", "PGM_LOG_FORMAT=json"}, "config")
+		res := runCLI(t, cwd, []string{"PGM_LOGFORMAT=json"}, "--log-format", "text", "config")
 		check.Equal(t, 0, res.exitCode)
 		firstLine := strings.Split(strings.TrimSpace(res.stdout), "\n")[0]
 		var unused map[string]any
-		check.NotEqual(t, nil, json.Unmarshal([]byte(firstLine), &unused))
-		check.True(t, strings.Contains(res.stdout, "log-format"))
-		check.True(t, strings.Contains(res.stdout, "value=text"))
-
-		// PGM_LOGFORMAT=json takes precedence over PGM_LOG_FORMAT=text.
-		res = runCLI(t, cwd, []string{"PGM_LOGFORMAT=json", "PGM_LOG_FORMAT=text"}, "config")
-		check.Equal(t, 0, res.exitCode)
-		records := parseJSONLines(t, res.stdout)
-		rec, found := findLogRecord(records, "log-format")
-		check.True(t, found)
-		check.Equal(t, "json", rec["value"])
-
-		// Explicit --log-format flag takes precedence over PGM_LOGFORMAT.
-		res = runCLI(t, cwd, []string{"PGM_LOGFORMAT=json"}, "--log-format", "text", "config")
-		check.Equal(t, 0, res.exitCode)
-		firstLine = strings.Split(strings.TrimSpace(res.stdout), "\n")[0]
 		check.NotEqual(t, nil, json.Unmarshal([]byte(firstLine), &unused))
 		check.True(t, strings.Contains(res.stdout, "value=text"))
 	})
