@@ -91,6 +91,9 @@ type tablePlan struct {
 	// Column name -> the key ("PRIMARY KEY" or "UNIQUE") written inside that
 	// column's definition instead of as a separate constraint.
 	inlineKeys map[string]string
+	// Column name -> serial shorthand ("smallserial", "serial", "bigserial")
+	// replacing DataType, DEFAULT nextval(...), CREATE SEQUENCE, and OWNED BY.
+	inlineSerials map[string]string
 	// Column name -> identity sequence owned by that column, so columnDef can
 	// emit (SEQUENCE NAME ...) when the sequence does not have Postgres's
 	// default name.
@@ -110,6 +113,7 @@ func planTable(t *Table) tablePlan {
 	p := tablePlan{
 		table:             t,
 		inlineKeys:        map[string]string{},
+		inlineSerials:     map[string]string{},
 		identitySequences: map[string]*Sequence{},
 	}
 	for _, con := range t.Constraints {
@@ -130,12 +134,16 @@ func planTable(t *Table) tablePlan {
 		}
 	}
 	for _, seq := range t.Sequences {
-		// An identity column creates and owns its sequence by itself. Any
-		// other owned sequence, such as a serial column's, is spelled out.
+		// An identity column creates and owns its sequence by itself.
 		if seq.IsIdentity {
 			if seq.ColumnName.Valid {
 				p.identitySequences[seq.ColumnName.String] = seq
 			}
+			continue
+		}
+		// A default-parameter serial sequence collapses into the column type.
+		if column, serialType, ok := inlineSerial(t, seq); ok {
+			p.inlineSerials[column] = serialType
 			continue
 		}
 		p.sequences = append(p.sequences, seq)
@@ -202,6 +210,86 @@ func (t *Table) hasPrimaryKeyOn(column string) bool {
 	})
 }
 
+// inlineSerial decides whether an owned, non-identity sequence can be collapsed
+// into a column's smallserial/serial/bigserial shorthand type.
+//
+// Just like inlineKey, inlining happens only when it loses nothing: creating
+// the column with that shorthand type must recreate the exact same column type,
+// NOT NULL constraint, default expression, sequence name, sequence options, and
+// ownership.
+func inlineSerial(t *Table, seq *Sequence) (column, serialType string, ok bool) {
+	if t.IsPartition() || seq.IsIdentity || !seq.ColumnName.Valid || seq.Schema != t.Schema {
+		return "", "", false
+	}
+	column = seq.ColumnName.String
+	var col *Column
+	for _, c := range t.Columns {
+		if c.Name == column {
+			col = c
+			break
+		}
+	}
+	if col == nil || !col.NotNull || col.IsIdentity || col.IsGenerated || col.Collation.Valid {
+		return "", "", false
+	}
+	if col.DataType != seq.DataType {
+		return "", "", false
+	}
+	switch col.DataType {
+	case "smallint":
+		serialType = "smallserial"
+	case "integer":
+		serialType = "serial"
+	case "bigint":
+		serialType = "bigserial"
+	default:
+		return "", "", false
+	}
+	if seq.Name != t.Name+"_"+column+"_seq" {
+		// Custom names, names surviving a table/column rename, or 63-byte
+		// truncated names must stay explicit.
+		return "", "", false
+	}
+	if !seq.hasDefaultOptions() {
+		// Non-default INCREMENT, MINVALUE, MAXVALUE, START, CACHE, or CYCLE
+		// cannot be expressed by a serial shorthand type.
+		return "", "", false
+	}
+	if !isBareNextval(col.DefaultDef.String, seq.Schema, seq.Name) {
+		return "", "", false
+	}
+	return column, serialType, true
+}
+
+// isBareNextval reports whether a column default expression, as printed by
+// pg_get_expr, is literally `nextval('<seq>'::regclass)` referring to
+// (schema, seqName), accepting Postgres's qualified/unqualified and
+// quoted/unquoted regclass spellings.
+func isBareNextval(definition, schema, seqName string) bool {
+	const prefix = "nextval('"
+	const suffix = "'::regclass)"
+	if !strings.HasPrefix(definition, prefix) || !strings.HasSuffix(definition, suffix) {
+		return false
+	}
+	raw := definition[len(prefix) : len(definition)-len(suffix)]
+	qSchema := `"` + strings.ReplaceAll(schema, `"`, `""`) + `"`
+	qName := `"` + strings.ReplaceAll(seqName, `"`, `""`) + `"`
+	candidates := [6]string{
+		seqName,
+		qName,
+		schema + "." + seqName,
+		schema + "." + qName,
+		qSchema + "." + seqName,
+		qSchema + "." + qName,
+	}
+	for _, c := range candidates {
+		if raw == strings.ReplaceAll(c, "'", "''") {
+			return true
+		}
+	}
+	return false
+}
+
 // statements prints the plan as one SQL statement per element, in the order
 // the statements must run.
 func (p tablePlan) statements() []string {
@@ -262,7 +350,13 @@ func (p tablePlan) createTable() string {
 }
 
 func (p tablePlan) columnDef(c *Column) string {
-	def := pgtools.Identifier(c.Name) + " " + c.DataType
+	dataType := c.DataType
+	isSerial := false
+	if serialType, ok := p.inlineSerials[c.Name]; ok {
+		dataType = serialType
+		isSerial = true
+	}
+	def := pgtools.Identifier(c.Name) + " " + dataType
 	if c.Collation.Valid {
 		def += " COLLATE " + c.Collation.String
 	}
@@ -286,7 +380,7 @@ func (p tablePlan) columnDef(c *Column) string {
 	switch {
 	case c.IsGenerated: // IsIdentity and IsGenerated are never both true
 		def += fmt.Sprintf(" GENERATED ALWAYS AS (%s) STORED", c.DefaultDef.String)
-	case c.DefaultDef.String != "":
+	case !isSerial && c.DefaultDef.String != "":
 		def += " DEFAULT " + c.DefaultDef.String
 	}
 	return def
