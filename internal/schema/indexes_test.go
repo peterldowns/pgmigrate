@@ -106,7 +106,7 @@ CREATE TABLE users (
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.users (
-  id text PRIMARY KEY NOT NULL,
+  id text PRIMARY KEY,
   email text UNIQUE NOT NULL
 );
 	`)

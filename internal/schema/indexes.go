@@ -3,6 +3,7 @@ package schema
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 
 	"github.com/lib/pq"
 
@@ -40,10 +41,11 @@ func (i Index) SortKey() string {
 }
 
 func (i Index) DependsOn() []string {
-	return append(
-		i.dependencies,
-		pgtools.Identifier(i.Schema, i.TableName),
-	)
+	out := slices.Clip(i.dependencies)
+	if i.TableName != "" {
+		out = append(out, pgtools.Identifier(i.Schema, i.TableName))
+	}
+	return out
 }
 
 func (i *Index) AddDependency(dep string) {
