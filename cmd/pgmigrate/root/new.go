@@ -72,12 +72,17 @@ pgmigrate new vim_user_example --create --bare | xargs vim
 		if len(args) == 1 && *NewFlags.Name == "" {
 			*NewFlags.Name = args[0]
 		}
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		migrationsDir := shared.State.Migrations()
 		if err := shared.Validate(migrationsDir); err != nil {
 			return err
 		}
-		slogger, _ := shared.State.Logger()
+		slogger, _, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		migrations, err := pgmigrate.Load(os.DirFS(migrationsDir.Value()))
 		if err != nil {
 			return err
