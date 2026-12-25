@@ -46,8 +46,13 @@ func (v View) String() string {
 	def = fmt.Sprintf("%s\n  %s", def, v.Definition)
 
 	if v.Comment.Valid {
+		kind := "VIEW"
+		if v.IsMaterialized {
+			kind = "MATERIALIZED VIEW"
+		}
 		def = def + "\n\n" + fmt.Sprintf(
-			"COMMENT ON VIEW %s IS %s;",
+			"COMMENT ON %s %s IS %s;",
+			kind,
 			pgtools.Identifier(v.Schema, v.Name),
 			pgtools.Literal(v.Comment.String),
 		)

@@ -68,6 +68,24 @@ CREATE MATERIALIZED VIEW public.example AS
 	checkView(t, result, result)
 }
 
+func TestLoadMaterializedViewCommentIsStable(t *testing.T) {
+	t.Parallel()
+	original := query(`--sql
+CREATE MATERIALIZED VIEW example AS
+SELECT d.id FROM dogs d;
+COMMENT ON MATERIALIZED VIEW example IS 'dog ids snapshot';
+`)
+	result := query(`--sql
+CREATE MATERIALIZED VIEW public.example AS
+   SELECT id
+   FROM dogs d;
+
+COMMENT ON MATERIALIZED VIEW public.example IS 'dog ids snapshot';
+`)
+	checkView(t, original, result)
+	checkView(t, result, result)
+}
+
 func checkView(t *testing.T, definition, result string) {
 	t.Helper()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}

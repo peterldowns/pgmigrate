@@ -128,6 +128,99 @@ $function$
 	assert.Nil(t, err)
 }
 
+func TestLoadOverloadedFunctions(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{SchemaNames: []string{"public"}}
+	ctx := context.Background()
+	def := query(`--sql
+CREATE FUNCTION public.add_values(a integer, b integer)
+RETURNS integer AS $$
+select a + b
+$$ LANGUAGE sql;
+
+CREATE FUNCTION public.add_values(a integer)
+RETURNS integer AS $$
+select a + 1
+$$ LANGUAGE sql;
+	`)
+	expectedFirst := query(`--sql
+CREATE OR REPLACE FUNCTION public.add_values(a integer)
+ RETURNS integer
+ LANGUAGE sql
+AS $function$
+select a + 1
+$function$
+;
+	`)
+	expectedSecond := query(`--sql
+CREATE OR REPLACE FUNCTION public.add_values(a integer, b integer)
+ RETURNS integer
+ LANGUAGE sql
+AS $function$
+select a + b
+$function$
+;
+	`)
+	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx, def); err != nil {
+			return err
+		}
+		functions, err := schema.LoadFunctions(config, db)
+		if err != nil {
+			return err
+		}
+		if !check.Equal(t, 2, len(functions)) {
+			return nil
+		}
+		check.Equal(t, "a integer", functions[0].ArgumentTypes)
+		check.Equal(t, expectedFirst, functions[0].String())
+		check.Equal(t, "a integer, b integer", functions[1].ArgumentTypes)
+		check.Equal(t, expectedSecond, functions[1].String())
+		return nil
+	})
+	assert.Nil(t, err)
+}
+
+func TestLoadFunctionQuotedSchemaAndName(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{SchemaNames: []string{"MixedSchema", "schema-with-hyphens"}}
+	ctx := context.Background()
+	def := query(`--sql
+CREATE SCHEMA "MixedSchema";
+CREATE SCHEMA "schema-with-hyphens";
+
+CREATE FUNCTION "MixedSchema"."MixedFn"(i integer)
+RETURNS integer AS $$
+select i + 1
+$$ LANGUAGE sql;
+
+CREATE FUNCTION "schema-with-hyphens"."hyphen-fn"(i integer)
+RETURNS integer AS $$
+select i + 2
+$$ LANGUAGE sql;
+	`)
+	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx, def); err != nil {
+			return err
+		}
+		functions, err := schema.LoadFunctions(config, db)
+		if err != nil {
+			return err
+		}
+		if !check.Equal(t, 2, len(functions)) {
+			return nil
+		}
+		check.Equal(t, "MixedSchema", functions[0].Schema)
+		check.Equal(t, "MixedFn", functions[0].Name)
+		check.Equal(t, `"MixedSchema"."MixedFn"`, functions[0].SortKey())
+		check.Equal(t, "schema-with-hyphens", functions[1].Schema)
+		check.Equal(t, "hyphen-fn", functions[1].Name)
+		check.Equal(t, `"schema-with-hyphens"."hyphen-fn"`, functions[1].SortKey())
+		return nil
+	})
+	assert.Nil(t, err)
+}
+
 func checkFunction(t *testing.T, definition, result string) {
 	t.Helper()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}

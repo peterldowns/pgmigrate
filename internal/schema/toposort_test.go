@@ -1,6 +1,7 @@
 package schema_test
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/peterldowns/testy/check"
@@ -110,4 +111,22 @@ func asKeys(snodes []snode) []string {
 		result = append(result, snode.key)
 	}
 	return result
+}
+
+func TestSortDoesNotMutateInputs(t *testing.T) {
+	t.Parallel()
+	backing := []string{"public.other", "sentinel"}
+	child := &schema.Table{
+		Schema:         "public",
+		Name:           "a",
+		ParentSchema:   sql.NullString{String: "public", Valid: true},
+		ParentName:     sql.NullString{String: "z", Valid: true},
+		PartitionBound: sql.NullString{String: "DEFAULT", Valid: true},
+		Dependencies:   backing[:1],
+	}
+	parent := &schema.Table{Schema: "public", Name: "z"}
+	input := []*schema.Table{parent, child}
+	check.Equal(t, []*schema.Table{parent, child}, schema.Sort(input))
+	check.Equal(t, []*schema.Table{parent, child}, input)
+	check.Equal(t, []string{"public.other", "sentinel"}, backing)
 }

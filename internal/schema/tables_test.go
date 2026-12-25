@@ -673,3 +673,79 @@ INSERT INTO public.status_enum (name) VALUES
 		assert.Nil(t, err)
 	})
 }
+
+func TestDumpingTableColumnCollations(t *testing.T) {
+	t.Parallel()
+
+	setup := query(`--sql
+CREATE SCHEMA custom_schema;
+CREATE SCHEMA "MySchema";
+CREATE COLLATION public.ci_text (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION custom_schema.case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION "MySchema"."CaseInsensitive" (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION custom_schema."dotted.ci" (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+	`)
+
+	original := query(`--sql
+CREATE TABLE public.accounts (
+  plain_name text,
+  default_name text COLLATE "default",
+  c_code text COLLATE "C" NOT NULL,
+  icu_code text COLLATE "und-x-icu",
+  posix_code text COLLATE "POSIX",
+  us_name text COLLATE "en_US",
+  pub_ci text COLLATE public.ci_text,
+  email text COLLATE custom_schema.case_insensitive NOT NULL,
+  quoted_ci text COLLATE "MySchema"."CaseInsensitive",
+  dotted_ci text COLLATE custom_schema."dotted.ci"
+);
+	`)
+
+	expected := query(`--sql
+CREATE SCHEMA IF NOT EXISTS public;
+
+CREATE TABLE public.accounts (
+  plain_name text,
+  default_name text,
+  c_code text COLLATE "C" NOT NULL,
+  icu_code text COLLATE "und-x-icu",
+  posix_code text COLLATE "POSIX",
+  us_name text COLLATE "en_US",
+  pub_ci text COLLATE public.ci_text,
+  email text COLLATE custom_schema.case_insensitive NOT NULL,
+  quoted_ci text COLLATE "MySchema"."CaseInsensitive",
+  dotted_ci text COLLATE custom_schema."dotted.ci"
+);
+	`)
+
+	config := schema.DumpConfig{SchemaNames: []string{"public"}}
+	ctx := context.Background()
+	var dumped string
+	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx, setup+"\n"+original); err != nil {
+			return err
+		}
+		result, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		dumped = result.String()
+		check.Equal(t, expected, dumped)
+		return nil
+	})
+	assert.Nil(t, err)
+
+	// Roundtrip the dumped DDL into a fresh database (where custom_schema is not in search_path).
+	err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+		if _, err := db.ExecContext(ctx, setup+"\n"+dumped); err != nil {
+			return err
+		}
+		result, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, expected, result.String())
+		return nil
+	})
+	assert.Nil(t, err)
+}
