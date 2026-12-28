@@ -5,9 +5,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/peterldowns/testy/check"
-
 	"github.com/peterldowns/pgmigrate/internal/schema"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 func checkSequenceRoundtrip(t *testing.T, config schema.DumpConfig, original, expected string) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/peterldowns/testy/check"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 // Sanity-check our reserved keywords map to make sure that any capitalization

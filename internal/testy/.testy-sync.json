@@ -1,0 +1,20 @@
+{
+  "version": "v0.0.9",
+  "files": {
+    "TESTY_LICENSE": "3740b4656be9bfbb5fc652934e6a242578f358b4cb9fdcb46858c055ed5e25e0",
+    "TESTY_SKILL.md": "9580e9e6b77809eee0cfaa2c2dbe4f70954379b8405975b1c0ff949ff6967093",
+    "assert/test_assert.go": "b0b89cbeda17f3de0ddd1b06099bf089a87577f7078153a8dfe0280c541557fa",
+    "assert/test_assert_test.go": "5b72629883592ce2f648c90d708bded5a0262737245e0e6834e7cf44a683f986",
+    "assert/test_nofailures.go": "20ba2b43488e97c7a755a0df920256cec93334a22c66317129e2a526f13cee78",
+    "assert/test_nofailures_test.go": "eb741f0499a513fac91e74a682d92964ee79f6d92326e57d264a449a99b23c8c",
+    "assert/test_testifycompat.go": "2ed961ff0907236d12d010703bee36f88d9049f29775cd75320212e3765cf8eb",
+    "assert/test_testifycompat_test.go": "db4bb157f43396c0640454ed69dc319d5f88009f5db96d5eb6ebb6297eb74f7b",
+    "check/test_check.go": "8916c762f64220b1086293d56a150c027e06ab7e5e6b5e377ea44e757e5cee0b",
+    "check/test_check_test.go": "6c8317e49f4ec7ccef1c6d6db94591ae1fb36cc043d065f18592f9cb003bd231",
+    "check/test_testifycompat.go": "69ce172e25c5a4c7e6919e15f949da088769618fd757570a0cef50f918972a7c",
+    "check/test_testifycompat_test.go": "1ae20b9564ebe7fefa1acda8ff6df4da9c034edbc014252e351b443f5768ef87",
+    "common/test_t.go": "a2c991b77bd57c3c13a9adf18f7a1688798a76293d8797005368c512879de6ea",
+    "test_helpers.go": "404e349ed6a5823d25760a1c8c0594dabc4d1d65406c2a72378ccb33094883e0",
+    "test_helpers_test.go": "aa5fe90de84e902e6ac9c913221e47478e7aaecf7f12c1de4965bc92a26f01a1"
+  }
+}

@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver
-	"github.com/peterldowns/testy/assert"
-	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate"
+	"github.com/peterldowns/pgmigrate/internal/testy/assert"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
 	"github.com/peterldowns/pgmigrate/internal/withdb"

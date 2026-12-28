@@ -3,9 +3,8 @@ package schema
 import (
 	"testing"
 
-	"github.com/peterldowns/testy/check"
-
 	"github.com/peterldowns/pgmigrate/internal/pgtools"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 func TestIdentifiersDoesntQuote(t *testing.T) {

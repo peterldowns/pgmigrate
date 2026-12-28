@@ -8,7 +8,6 @@ require (
 	github.com/peterldowns/pgmigrate v0.4.0
 	github.com/peterldowns/pgtestdb v0.0.14
 	github.com/peterldowns/pgtestdb/migrators/pgmigrator v0.0.14
-	github.com/peterldowns/testy v0.0.7
 )
 
 require (
@@ -22,7 +21,6 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/go-logfmt/logfmt v0.6.1 // indirect
-	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
 	github.com/mattn/go-runewidth v0.0.23 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect

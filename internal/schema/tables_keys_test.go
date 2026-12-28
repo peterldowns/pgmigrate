@@ -3,9 +3,8 @@ package schema_test
 import (
 	"testing"
 
-	"github.com/peterldowns/testy/check"
-
 	"github.com/peterldowns/pgmigrate/internal/schema"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 // Inlining a custom-named PRIMARY KEY or UNIQUE constraint would replace its

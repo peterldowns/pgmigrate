@@ -3,7 +3,7 @@ package schema
 import (
 	"testing"
 
-	"github.com/peterldowns/testy/check"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 func TestObjectSelectorPriority(t *testing.T) {

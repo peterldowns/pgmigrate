@@ -3,7 +3,7 @@ package shared
 import (
 	"testing"
 
-	"github.com/peterldowns/testy/check"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 func TestSetDefaultStatementCachingParameter(t *testing.T) {

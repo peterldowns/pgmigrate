@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/peterldowns/testy/assert"
-	"github.com/peterldowns/testy/check"
-
 	"github.com/peterldowns/pgmigrate/internal/schema"
+	"github.com/peterldowns/pgmigrate/internal/testy/assert"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 	"github.com/peterldowns/pgmigrate/internal/withdb"
 )
 

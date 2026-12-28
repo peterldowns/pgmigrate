@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver for postgres
-	"github.com/peterldowns/testy/assert"
 
+	"github.com/peterldowns/pgmigrate/internal/testy/assert"
 	"github.com/peterldowns/pgmigrate/internal/withdb"
 )
 

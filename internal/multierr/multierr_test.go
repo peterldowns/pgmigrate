@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/multierr"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 func TestJoinNils(t *testing.T) {

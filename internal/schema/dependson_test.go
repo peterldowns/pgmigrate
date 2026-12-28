@@ -3,7 +3,7 @@ package schema
 import (
 	"testing"
 
-	"github.com/peterldowns/testy/check"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 // DependsOn must not share spare capacity with the object's own dependency

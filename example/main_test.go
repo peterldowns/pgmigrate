@@ -6,9 +6,9 @@ import (
 
 	"github.com/peterldowns/pgtestdb"
 	"github.com/peterldowns/pgtestdb/migrators/pgmigrator"
-	"github.com/peterldowns/testy/assert"
 
 	"github.com/peterldowns/pgmigrate"
+	"github.com/peterldowns/pgmigrate/internal/testy/assert"
 )
 
 // This is a helper function to open a connection to a unique, fully-isolated,

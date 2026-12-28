@@ -4,9 +4,8 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/peterldowns/testy/check"
-
 	"github.com/peterldowns/pgmigrate/internal/schema"
+	"github.com/peterldowns/pgmigrate/internal/testy/check"
 )
 
 // An index and a foreign key on the same table may share a name without either
