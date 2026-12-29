@@ -114,6 +114,7 @@ func (s *Schema) applyCatalogDependencies() {
 //   - indexes and triggers on views
 func (s *Schema) linkOwnedObjects() {
 	tables := asMap(s.Tables)
+	// Record which table the sorter should visit for each object moved onto it.
 	ownedBy := make(map[string]string)
 
 	var indexes []*Index
@@ -168,23 +169,14 @@ func (s *Schema) linkOwnedObjects() {
 	}
 }
 
-func rewriteDeps(selfKey string, deps []string, ownedBy map[string]string) []string {
-	if len(deps) == 0 {
-		return deps
-	}
-	out := make([]string, 0, len(deps))
-	for _, dep := range deps {
-		if ownerKey, ok := ownedBy[dep]; ok {
-			dep = ownerKey
-		}
-		if dep == selfKey {
-			continue
-		}
-		out = append(out, dep)
-	}
-	return out
-}
-
+// rewriteOwnedDependencies redirects a prerequisite emitted with a table to that table's
+// sort key. For example, if there's a serial sequence that is actually owned by
+// a table, and something else currently depends on the serial sequence,
+// rewriteOwnedDependencies make it so that the dependency is on the table instead.
+//
+// This is how we make sure that the overall sort order of the written/dumped
+// schema is still correct while moving "owned" objects to be written as part of
+// their owning tables/views/etc.
 func (s *Schema) rewriteOwnedDependencies(ownedBy map[string]string) {
 	for _, obj := range s.Extensions {
 		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
@@ -204,6 +196,8 @@ func (s *Schema) rewriteOwnedDependencies(ownedBy map[string]string) {
 	for _, obj := range s.Tables {
 		tableKey := obj.SortKey()
 		obj.Dependencies = rewriteDeps(tableKey, obj.Dependencies, ownedBy)
+		// Table.DependsOn includes its owned objects' prerequisites, so use
+		// the table key as self when rewriting those dependencies too.
 		for _, seq := range obj.Sequences {
 			seq.dependencies = rewriteDeps(tableKey, seq.dependencies, ownedBy)
 		}
@@ -232,6 +226,24 @@ func (s *Schema) rewriteOwnedDependencies(ownedBy map[string]string) {
 	for _, obj := range s.Triggers {
 		obj.dependencies = rewriteDeps(obj.SortKey(), obj.dependencies, ownedBy)
 	}
+}
+
+func rewriteDeps(selfKey string, deps []string, ownedBy map[string]string) []string {
+	if len(deps) == 0 {
+		return deps
+	}
+	out := make([]string, 0, len(deps))
+	for _, dep := range deps {
+		if ownerKey, ok := ownedBy[dep]; ok {
+			dep = ownerKey
+		}
+		// Table.String handles ordering among statements emitted together.
+		if dep == selfKey {
+			continue
+		}
+		out = append(out, dep)
+	}
+	return out
 }
 
 // linkDataDependencies orders each table's rows after the rows they refer to.
@@ -269,19 +281,6 @@ func (s *Schema) Sort() {
 	s.Constraints = Sort(s.Constraints)
 	s.Triggers = Sort(s.Triggers)
 	s.Data = Sort(s.Data)
-}
-
-// Load queries the database and populates the slices of database objects. It
-// does not assign any additional dependencies between the objects.
-func (s *Schema) Load(db *sql.DB) error {
-	if err := s.loadObjects(db); err != nil {
-		return err
-	}
-	if err := scanDataTargets(db, s.Data); err != nil {
-		return fmt.Errorf("data: %w", err)
-	}
-	s.Data = Sort(s.Data)
-	return nil
 }
 
 func (s *Schema) loadObjects(db *sql.DB) error {
@@ -323,7 +322,7 @@ func (s *Schema) loadObjects(db *sql.DB) error {
 	if s.Dependencies, err = LoadDependencies(s.DumpConfig, db); err != nil {
 		return fmt.Errorf("dependencies: %w", err)
 	}
-	if s.Data, err = expandDataTargets(s.DumpConfig, db, s.Tables, s.Views); err != nil {
+	if s.Data, err = resolveDataTargets(s.DumpConfig, db, s.Tables, s.Views); err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
 	return nil

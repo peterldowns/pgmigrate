@@ -15,7 +15,7 @@ type Data struct {
 	Name         string   `yaml:"name"`
 	Columns      []string `yaml:"columns"`
 	OrderBy      string   `yaml:"orderBy"`
-	byteaCols    []bool
+	isByteaCol   []bool
 	rows         []any
 	dependencies []string
 }
@@ -65,7 +65,8 @@ func (d Data) String() string {
 			case *time.Time:
 				literal = tsToString(*tval)
 			case []byte:
-				if colIdx < len(d.byteaCols) && d.byteaCols[colIdx] {
+				if d.isByteaCol[colIdx] {
+					// PostgreSQL reads the hex digits after \x as the original bytes.
 					values = append(values, `'\x`+hex.EncodeToString(tval)+`'`)
 					continue
 				}
@@ -124,10 +125,16 @@ func likeTargets(db *sql.DB, schemas []string, rule Data) ([]*Data, error) {
 	return targets, rows.Err()
 }
 
-// expandDataTargets resolves config.Data rules into concrete relation targets
-// without querying table rows yet, deduplicating overlapping rules in config
-// order so the first matching rule wins.
-func expandDataTargets(config DumpConfig, db *sql.DB, tables []*Table, views []*View) ([]*Data, error) {
+// resolveDataTargets resolves config.Data rules into concrete targets to
+// actually whose rows will then be scanned/read. While doing so, it
+// deduplicates, so that if multiple config.Data rules refer to a single table,
+// only the first matching rule applies.
+//
+// For instance, a config may say to load all "*_enum" tables. resolveDataTargets is responsible
+// for turning that into an actual concrete set of tables to then be loaded.
+//
+// See the tests for more details.
+func resolveDataTargets(config DumpConfig, db *sql.DB, tables []*Table, views []*View) ([]*Data, error) {
 	var targets []*Data
 	seen := make(map[string]struct{})
 	add := func(d *Data) {
@@ -181,6 +188,8 @@ func expandDataTargets(config DumpConfig, db *sql.DB, tables []*Table, views []*
 	return targets, nil
 }
 
+// scanDataTargets is responsible for reading the actual values from the data
+// targets.
 func scanDataTargets(db *sql.DB, targets []*Data) error {
 	for _, target := range targets {
 		if err := scanDataTarget(db, target); err != nil {
@@ -190,6 +199,7 @@ func scanDataTargets(db *sql.DB, targets []*Data) error {
 	return nil
 }
 
+// scanDataTarget does the reads. It gracefully handles BYTEA values.
 func scanDataTarget(db *sql.DB, target *Data) error {
 	cols := strings.Join(target.Columns, ", ")
 	if cols == "" {
@@ -216,9 +226,11 @@ from %s
 	if err != nil {
 		return err
 	}
-	byteaCols := make([]bool, len(columnTypes))
+	// Record BYTEA positions in result order because the driver can also
+	// return text-like values, such as JSON, as []byte.
+	isByteaCol := make([]bool, len(columnTypes))
 	for i, colType := range columnTypes {
-		byteaCols[i] = strings.EqualFold(colType.DatabaseTypeName(), "BYTEA")
+		isByteaCol[i] = strings.EqualFold(colType.DatabaseTypeName(), "BYTEA")
 	}
 	// database/sql scans into *any using the driver's native value, including
 	// nil for SQL NULL. Only the scan destinations are reused between rows.
@@ -228,7 +240,7 @@ from %s
 		dest[i] = &values[i]
 	}
 	target.Columns = columns
-	target.byteaCols = byteaCols
+	target.isByteaCol = isByteaCol
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
 			return fmt.Errorf("scan failure: %w", err)
@@ -236,37 +248,6 @@ from %s
 		target.rows = append(target.rows, values...)
 	}
 	return rows.Err()
-}
-
-func LoadData(config DumpConfig, db *sql.DB) ([]*Data, error) {
-	if len(config.Data) == 0 {
-		return []*Data{}, nil
-	}
-	if len(config.SchemaNames) == 0 {
-		config.SchemaNames = []string{DefaultSchema}
-	}
-	var tables []*Table
-	var views []*View
-	for _, d := range config.Data {
-		if strings.Contains(d.Name, "*") || strings.Contains(d.Schema, "*") {
-			var err error
-			if tables, err = LoadTables(config, db); err != nil {
-				return nil, err
-			}
-			if views, err = LoadViews(config, db); err != nil {
-				return nil, err
-			}
-			break
-		}
-	}
-	targets, err := expandDataTargets(config, db, tables, views)
-	if err != nil {
-		return nil, err
-	}
-	if err := scanDataTargets(db, targets); err != nil {
-		return nil, err
-	}
-	return Sort(targets), nil
 }
 
 func matchDataGlob(schemaPattern, namePattern, schemaName, tableName string) bool {

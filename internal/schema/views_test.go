@@ -89,9 +89,7 @@ COMMENT ON MATERIALIZED VIEW public.example IS 'dog ids snapshot';
 func checkView(t *testing.T, definition, result string) {
 	t.Helper()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}
-	ctx := context.Background()
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, query(`--sql
+	setup := query(`--sql
 CREATE TABLE cats (
 	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	name TEXT
@@ -102,12 +100,8 @@ CREATE TABLE dogs (
 	name TEXT,
 	enemy_id BIGINT REFERENCES cats (id)
 );
-		`)); err != nil {
-			return err
-		}
-		if _, err := db.ExecContext(ctx, definition); err != nil {
-			return err
-		}
+	`)
+	dbtest(t, setup+"\n"+definition, func(db *sql.DB) error {
 		views, err := schema.LoadViews(config, db)
 		if err != nil {
 			return err
@@ -121,5 +115,4 @@ CREATE TABLE dogs (
 		}
 		return nil
 	})
-	assert.Nil(t, err)
 }

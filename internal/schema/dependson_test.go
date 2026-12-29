@@ -6,10 +6,14 @@ import (
 	"github.com/peterldowns/testy/check"
 )
 
-// DependsOn must not share spare capacity with the object's own dependency
-// slice, otherwise a later AddDependency overwrites the returned slice.
 func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 	t.Parallel()
+
+	initialDependencies := func() []string {
+		backing := [4]string{"public.a"}
+		return backing[:1] // Length 1, capacity 4. An append can reuse the second slot.
+	}
+
 	cases := []struct {
 		name string
 		obj  DBObject
@@ -20,7 +24,7 @@ func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 			obj: &Table{
 				Schema:       "public",
 				Name:         "t",
-				Dependencies: append(make([]string, 0, 4), "public.a"),
+				Dependencies: initialDependencies(),
 				Triggers:     []*Trigger{{ProcSchema: "public", ProcName: "fn"}},
 			},
 			want: []string{"public.a", "public.fn"},
@@ -31,7 +35,7 @@ func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 				Schema:       "public",
 				Name:         "i",
 				TableName:    "t",
-				dependencies: append(make([]string, 0, 4), "public.a"),
+				dependencies: initialDependencies(),
 			},
 			want: []string{"public.a", "public.t"},
 		},
@@ -41,7 +45,7 @@ func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 				Schema:       "public",
 				Name:         "c",
 				TableName:    "t",
-				dependencies: append(make([]string, 0, 4), "public.a"),
+				dependencies: initialDependencies(),
 			},
 			want: []string{"public.a", "public.t"},
 		},
@@ -51,7 +55,7 @@ func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 				Schema:       "public",
 				Name:         "tr",
 				TableName:    "t",
-				dependencies: append(make([]string, 0, 4), "public.a"),
+				dependencies: initialDependencies(),
 			},
 			want: []string{"public.a", "public.t"},
 		},
@@ -60,9 +64,14 @@ func TestDependsOnIsNotOverwrittenByAddDependency(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := tc.obj.DependsOn()
+			// For a trigger on public.t, DependsOn appends "public.t" to
+			// ["public.a"]. AddDependency then appends "public.later" to the
+			// original slice, overwriting "public.t" if both use the same slot.
+			previous := tc.obj.DependsOn()
+			check.Equal(t, tc.want, previous)
+
 			tc.obj.AddDependency("public.later")
-			check.Equal(t, tc.want, got)
+			check.Equal(t, tc.want, previous)
 		})
 	}
 }

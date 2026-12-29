@@ -131,7 +131,6 @@ $function$
 func TestLoadOverloadedFunctions(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE FUNCTION public.add_values(a integer, b integer)
 RETURNS integer AS $$
@@ -161,10 +160,7 @@ select a + b
 $function$
 ;
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		functions, err := schema.LoadFunctions(config, db)
 		if err != nil {
 			return err
@@ -178,13 +174,11 @@ $function$
 		check.Equal(t, expectedSecond, functions[1].String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestLoadFunctionQuotedSchemaAndName(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{SchemaNames: []string{"MixedSchema", "schema-with-hyphens"}}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA "MixedSchema";
 CREATE SCHEMA "schema-with-hyphens";
@@ -199,10 +193,7 @@ RETURNS integer AS $$
 select i + 2
 $$ LANGUAGE sql;
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		functions, err := schema.LoadFunctions(config, db)
 		if err != nil {
 			return err
@@ -218,7 +209,6 @@ $$ LANGUAGE sql;
 		check.Equal(t, `"schema-with-hyphens"."hyphen-fn"`, functions[1].SortKey())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func checkFunction(t *testing.T, definition, result string) {

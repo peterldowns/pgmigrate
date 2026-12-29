@@ -10,25 +10,22 @@ import (
 	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
-	"github.com/peterldowns/pgmigrate/internal/withdb"
 )
 
-func TestLoadDataEmpty(t *testing.T) {
+func TestParseDataWithoutTargets(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}
-	ctx := context.Background()
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		data, err := schema.LoadData(config, db)
+	dbtest(t, "", func(db *sql.DB) error {
+		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
 		}
-		check.Equal(t, []*schema.Data{}, data)
+		check.Equal(t, 0, len(result.Data))
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
-func TestLoadDataParsesAttrs(t *testing.T) {
+func TestParseDataTargetAttributes(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{
 		SchemaNames: []string{"public"},
@@ -41,7 +38,6 @@ func TestLoadDataParsesAttrs(t *testing.T) {
 			},
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE TABLE cats (
 	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -53,24 +49,20 @@ INSERT INTO cats (name)
 VALUES ('daisy'), ('sunny'), ('kimbop'), ('charlie'), ('sesame');
 ;
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
-		data, err := schema.LoadData(config, db)
+	dbtest(t, def, func(db *sql.DB) error {
+		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
 		}
-		if !check.Equal(t, 1, len(data)) {
+		if !check.Equal(t, 1, len(result.Data)) {
 			return nil
 		}
-		parsed := data[0]
+		parsed := result.Data[0]
 		check.Equal(t, "public", parsed.Schema)
 		check.Equal(t, "cats", parsed.Name)
 		check.Equal(t, []string{"name", "created_at"}, parsed.Columns)
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestParseDataFilteredBeforeScanning(t *testing.T) {
@@ -171,7 +163,6 @@ INSERT INTO public.quoted_items ("order", "MixedCase", "select", created_at) VAL
 
 	t.Run("quotes reserved and mixed-case output columns and roundtrips", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
 		config := schema.DumpConfig{
 			SchemaNames: []string{"public"},
 			Data: []schema.Data{
@@ -179,10 +170,7 @@ INSERT INTO public.quoted_items ("order", "MixedCase", "select", created_at) VAL
 			},
 		}
 		var dumped string
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			result, err := schema.Parse(config, db)
 			if err != nil {
 				return err
@@ -193,12 +181,8 @@ INSERT INTO public.quoted_items ("order", "MixedCase", "select", created_at) VAL
 			check.True(t, strings.Contains(dumped, `('2', null, 'beta',`))
 			return nil
 		})
-		assert.Nil(t, err)
 
-		err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, dumped); err != nil {
-				return err
-			}
+		dbtest(t, dumped, func(db *sql.DB) error {
 			result, err := schema.Parse(config, db)
 			if err != nil {
 				return err
@@ -206,7 +190,6 @@ INSERT INTO public.quoted_items ("order", "MixedCase", "select", created_at) VAL
 			check.Equal(t, dumped, result.String())
 			return nil
 		})
-		assert.Nil(t, err)
 	})
 
 	t.Run("preserves select expressions while quoting output columns", func(t *testing.T) {
@@ -339,10 +322,7 @@ INSERT INTO public.binary_items (id, payload, doc_json, doc_jsonb, doc_xml, note
 	}
 
 	var dumped string
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, original); err != nil {
-			return err
-		}
+	dbtest(t, original, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -361,12 +341,8 @@ INSERT INTO public.binary_items (id, payload, doc_json, doc_jsonb, doc_xml, note
 		dumped = result.String()
 		return nil
 	})
-	assert.Nil(t, err)
 
-	err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, dumped); err != nil {
-			return err
-		}
+	dbtest(t, dumped, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -427,5 +403,4 @@ INSERT INTO public.binary_items (id, payload, doc_json, doc_jsonb, doc_xml, note
 		check.Equal(t, sql.NullString{}, got[3].note)
 		return nil
 	})
-	assert.Nil(t, err)
 }

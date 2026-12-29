@@ -1,15 +1,12 @@
 package schema_test
 
 import (
-	"context"
 	"database/sql"
 	"testing"
 
-	"github.com/peterldowns/testy/assert"
 	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
-	"github.com/peterldowns/pgmigrate/internal/withdb"
 )
 
 // Test that if two tables don't otherwise have a dependency, you can explicitly
@@ -36,7 +33,6 @@ func TestExplicitCrossSchemaDependency(t *testing.T) {
 			"schema1.table1": {"schema2.table2"},
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS schema1;
 
@@ -50,10 +46,7 @@ CREATE TABLE schema1.table1 (
   name text PRIMARY KEY
 );
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -61,7 +54,6 @@ CREATE TABLE schema1.table1 (
 		check.Equal(t, def, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 // When there are two different tables with the same name, but in different
@@ -76,7 +68,6 @@ func TestCrossSchemaDependencyDifferentiatesBetweenSchemasWhenTableHasSameName(t
 			"schema3",
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS schema1;
 
@@ -102,10 +93,7 @@ ADD CONSTRAINT cats_owned_by_fkey
 FOREIGN KEY (owned_by) REFERENCES schema3.people(name);
 
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -113,7 +101,6 @@ FOREIGN KEY (owned_by) REFERENCES schema3.people(name);
 		check.Equal(t, def, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 // Test that if an object is in a schema that isn't part of the config, it is
@@ -135,7 +122,6 @@ func TestOnlyIncludeObjectsFromSpecifiedSchemas(t *testing.T) {
 			"ccc",
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS aaa;
 
@@ -178,10 +164,7 @@ ALTER TABLE ccc.c1
 ADD CONSTRAINT c1_b1_name_fkey
 FOREIGN KEY (b1_name) REFERENCES bbb.b1(name);
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -189,7 +172,6 @@ FOREIGN KEY (b1_name) REFERENCES bbb.b1(name);
 		check.Equal(t, dumped, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 // Make sure that the schema names are all being escaped appropriately, show
@@ -223,7 +205,6 @@ func TestSchemaQuotingInQueries(t *testing.T) {
 			},
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS public;
 
@@ -267,10 +248,7 @@ INSERT INTO "schema-with-hyphens".users (name) VALUES
 ('peter')
 ;
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -278,7 +256,6 @@ INSERT INTO "schema-with-hyphens".users (name) VALUES
 		check.Equal(t, def, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestMultiSchemaRoundtrip(t *testing.T) {
@@ -301,7 +278,6 @@ func TestMultiSchemaRoundtrip(t *testing.T) {
 			},
 		},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS public;
 
@@ -352,10 +328,7 @@ INSERT INTO aaa.dogs (name, enemy_cat_name) VALUES
 ('gizmo', 'charlie')
 ;
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -363,7 +336,6 @@ INSERT INTO aaa.dogs (name, enemy_cat_name) VALUES
 		check.Equal(t, def, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestIncludeAndExcludeObjects(t *testing.T) {
@@ -373,7 +345,6 @@ func TestIncludeAndExcludeObjects(t *testing.T) {
 		IncludeObjects: []string{"aaa.keep_me", "bbb.exclude_me"},
 		ExcludeObjects: []string{"bbb.exclude_me"},
 	}
-	ctx := context.Background()
 	def := query(`--sql
 CREATE SCHEMA IF NOT EXISTS aaa;
 
@@ -396,10 +367,7 @@ CREATE TABLE aaa.keep_me (
   id bigint PRIMARY KEY
 );
 	`)
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.Exec(def); err != nil {
-			return err
-		}
+	dbtest(t, def, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -407,5 +375,4 @@ CREATE TABLE aaa.keep_me (
 		check.Equal(t, expected, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }

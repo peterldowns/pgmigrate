@@ -35,7 +35,7 @@ func dbtest(t *testing.T, statements string, cb func(*sql.DB) error) {
 		}
 		return cb(db)
 	})
-	check.Nil(t, err)
+	assert.Nil(t, err)
 }
 
 func checkDumpRestore(t *testing.T, definition string, verify func(*sql.DB) error) {
@@ -149,7 +149,6 @@ CHECK (VALUE >= 0::double precision AND VALUE <= 100::double precision);
 func TestParseExampleWithReservedKeywords(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}
-	ctx := context.Background()
 	original := query(`--sql
 create table customorders (
 	id bigint generated always as identity primary key,
@@ -167,28 +166,7 @@ CREATE TABLE public.customorders (
 );
 	`)
 
-	assert.Nil(t, withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, original); err != nil {
-			return err
-		}
-		result, err := schema.Parse(config, db)
-		if err != nil {
-			return err
-		}
-		check.Equal(t, expected, result.String())
-		return nil
-	}))
-	assert.Nil(t, withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, expected); err != nil {
-			return err
-		}
-		result, err := schema.Parse(config, db)
-		if err != nil {
-			return err
-		}
-		check.Equal(t, expected, result.String())
-		return nil
-	}))
+	checkSchemaRoundtrip(t, config, original, expected)
 }
 
 func TestDumpSequencePlacement(t *testing.T) {

@@ -15,11 +15,7 @@ import (
 
 func checkSchemaRoundtrip(t *testing.T, config schema.DumpConfig, original, expected string) {
 	t.Helper()
-	ctx := context.Background()
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, original); err != nil {
-			return err
-		}
+	dbtest(t, original, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -27,12 +23,8 @@ func checkSchemaRoundtrip(t *testing.T, config schema.DumpConfig, original, expe
 		check.Equal(t, expected, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 
-	err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, expected); err != nil {
-			return err
-		}
+	dbtest(t, expected, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -40,7 +32,6 @@ func checkSchemaRoundtrip(t *testing.T, config schema.DumpConfig, original, expe
 		check.Equal(t, expected, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestDumpingTablesWithPartitions(t *testing.T) {
@@ -609,11 +600,7 @@ INSERT INTO public.status_enum (name) VALUES
 
 	t.Run("rejects explicit data dump for partitioned parent whose partitions are excluded", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			config := schema.DumpConfig{
 				SchemaNames:       []string{"public"},
 				ExcludePartitions: []string{"public.events"},
@@ -626,16 +613,11 @@ INSERT INTO public.status_enum (name) VALUES
 			check.True(t, strings.Contains(err.Error(), "cannot dump data for partitioned table public.events"))
 			return nil
 		})
-		assert.Nil(t, err)
 	})
 
 	t.Run("rejects wildcard data dump matching partitioned parent whose partitions are excluded", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			config := schema.DumpConfig{
 				SchemaNames:       []string{"public"},
 				ExcludePartitions: []string{"*"},
@@ -648,16 +630,11 @@ INSERT INTO public.status_enum (name) VALUES
 			check.True(t, strings.Contains(err.Error(), "cannot dump data for partitioned table public.events"))
 			return nil
 		})
-		assert.Nil(t, err)
 	})
 
 	t.Run("rejects explicit data dump for excluded child partition", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			config := schema.DumpConfig{
 				SchemaNames:       []string{"public"},
 				ExcludePartitions: []string{"public.events"},
@@ -670,7 +647,6 @@ INSERT INTO public.status_enum (name) VALUES
 			check.True(t, strings.Contains(err.Error(), "cannot dump data for excluded partition public.events_us"))
 			return nil
 		})
-		assert.Nil(t, err)
 	})
 }
 
@@ -719,12 +695,8 @@ CREATE TABLE public.accounts (
 	`)
 
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}
-	ctx := context.Background()
 	var dumped string
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, setup+"\n"+original); err != nil {
-			return err
-		}
+	dbtest(t, setup+"\n"+original, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -733,13 +705,9 @@ CREATE TABLE public.accounts (
 		check.Equal(t, expected, dumped)
 		return nil
 	})
-	assert.Nil(t, err)
 
 	// Roundtrip the dumped DDL into a fresh database (where custom_schema is not in search_path).
-	err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, setup+"\n"+dumped); err != nil {
-			return err
-		}
+	dbtest(t, setup+"\n"+dumped, func(db *sql.DB) error {
 		result, err := schema.Parse(config, db)
 		if err != nil {
 			return err
@@ -747,5 +715,4 @@ CREATE TABLE public.accounts (
 		check.Equal(t, expected, result.String())
 		return nil
 	})
-	assert.Nil(t, err)
 }

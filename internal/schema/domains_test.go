@@ -118,12 +118,8 @@ CREATE COLLATION custom_schema."dotted.ci" (provider = icu, locale = 'und-u-ks-l
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			config := schema.DumpConfig{SchemaNames: []string{"public"}}
-			ctx := context.Background()
 			var dumped string
-			err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-				if _, err := db.ExecContext(ctx, setup+"\n"+tc.definition); err != nil {
-					return err
-				}
+			dbtest(t, setup+"\n"+tc.definition, func(db *sql.DB) error {
 				domains, err := schema.LoadDomains(config, db)
 				if err != nil {
 					return err
@@ -134,13 +130,9 @@ CREATE COLLATION custom_schema."dotted.ci" (provider = icu, locale = 'und-u-ks-l
 				}
 				return nil
 			})
-			assert.Nil(t, err)
 
 			// Roundtrip the dumped DDL into a fresh database.
-			err = withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-				if _, err := db.ExecContext(ctx, setup+"\n"+dumped); err != nil {
-					return err
-				}
+			dbtest(t, setup+"\n"+dumped, func(db *sql.DB) error {
 				domains, err := schema.LoadDomains(config, db)
 				if err != nil {
 					return err
@@ -150,7 +142,6 @@ CREATE COLLATION custom_schema."dotted.ci" (provider = icu, locale = 'und-u-ks-l
 				}
 				return nil
 			})
-			assert.Nil(t, err)
 		})
 	}
 }

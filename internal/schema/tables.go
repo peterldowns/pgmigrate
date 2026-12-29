@@ -77,15 +77,18 @@ func (t *Table) AddDependency(dep string) {
 }
 
 // String returns the statements that create the table and the objects it
-// owns. It works in two steps: planTable decides how each owned object is
-// written, and statements prints that plan.
+// owns.
 func (t Table) String() string {
 	return strings.Join(planTable(&t).statements(), "\n\n")
 }
 
-// tablePlan holds every decision about how a table and the objects it owns
-// are written. An owned object that appears nowhere in the plan is created
-// implicitly by something that does.
+// tablePlan is an intermediary step that re-arranges the table information
+// such that it can be easily printed out in a nice, human-readable format.
+//
+// Some Postgres objects that are owned by the table, such as sequences and
+// indexes, may be auto-created without explicit reference. planTable accounts
+// for this and makes it so that we do not explicitly create them. For instance,
+// a UNIQUE or a NOT NULL constraint on a PRIMARY KEY column.
 type tablePlan struct {
 	table *Table
 	// Column name -> the key ("PRIMARY KEY" or "UNIQUE") written inside that
@@ -107,8 +110,6 @@ type tablePlan struct {
 	constraints []*Constraint
 }
 
-// planTable makes every decision about how the objects owned by a table are
-// written. It decides and never formats; statements formats and never decides.
 func planTable(t *Table) tablePlan {
 	p := tablePlan{
 		table:             t,

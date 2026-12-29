@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
@@ -86,6 +87,23 @@ func TestComplicatedToposort(t *testing.T) {
 		t.Log("expected:", expected)
 		t.Log("  result:", nodes)
 	}
+}
+
+func TestSortPreservesNodesWithSharedKey(t *testing.T) {
+	t.Parallel()
+
+	// The dependent sorts first, so it reaches the shared key through a
+	// dependency lookup. A lookup that stores one node per key drops the first b node.
+	dependent := newSnode("a", "b")
+	first := newSnode("b", "y")
+	second := newSnode("b", "z")
+	firstDependency := newSnode("y")
+	secondDependency := newSnode("z")
+	input := []snode{dependent, first, second, firstDependency, secondDependency}
+
+	// Compare whole nodes to distinguish the two members with key "b".
+	expected := []snode{firstDependency, secondDependency, first, second, dependent}
+	check.Equal(t, expected, schema.Sort(input), cmp.AllowUnexported(snode{}))
 }
 
 type snode struct {

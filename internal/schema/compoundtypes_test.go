@@ -29,13 +29,8 @@ func TestLoadCompoundTypesSucceedsWithEmptyDB(t *testing.T) {
 
 func TestLoadCompoundTypes(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
+	dbtest(t, `CREATE TYPE public.foo AS (age int4, name text);`, func(db *sql.DB) error {
 		config := schema.DumpConfig{SchemaNames: []string{"public"}}
-		_, err := db.ExecContext(ctx, `CREATE TYPE public.foo AS (age int4, name text);`)
-		if err != nil {
-			return err
-		}
 
 		types, err := schema.LoadCompoundTypes(config, db)
 		if err != nil {
@@ -52,7 +47,6 @@ func TestLoadCompoundTypes(t *testing.T) {
 		check.Equal(t, 0, len(compfoo.DependsOn()))
 		return nil
 	})
-	assert.Nil(t, err)
 }
 
 func TestCompoundTypesArraysTypmodsAndCrossSchema(t *testing.T) {
@@ -146,11 +140,7 @@ CREATE TYPE public.a_outer AS (
 
 	checkSchemaRoundtrip(t, config, original, expected)
 
-	ctx := context.Background()
-	err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-		if _, err := db.ExecContext(ctx, original); err != nil {
-			return err
-		}
+	dbtest(t, original, func(db *sql.DB) error {
 		types, err := schema.LoadCompoundTypes(config, db)
 		if err != nil {
 			return err
@@ -163,5 +153,4 @@ CREATE TYPE public.a_outer AS (
 		check.Equal(t, []string{"public.z_base"}, byKey["other.a_wrapper"].DependsOn())
 		return nil
 	})
-	assert.Nil(t, err)
 }
