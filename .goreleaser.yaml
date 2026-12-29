@@ -1,0 +1,30 @@
+version: 2
+project_name: pgmigrate
+
+git:
+  ignore_tags:
+    - "*+commit.*"
+    - "cmd/*"
+    - "example/*"
+
+builds:
+  - id: pgmigrate
+    dir: cmd/pgmigrate
+    main: .
+    binary: pgmigrate
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Version={{ .Tag }}{{ if .IsSnapshot }}-snapshot{{ end }} -X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Commit={{ .ShortCommit }}
+
+archives:
+  - formats: [binary]
+    name_template: 'pgmigrate-{{ .Os }}-{{ .Arch }}'
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256

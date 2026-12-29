@@ -35,8 +35,6 @@ jobs:
           version: "2026.11.16"
       - name: test all
         run: mise run //:test
-      - name: test root standalone (GOWORK=off)
-        run: mise run //:test-standalone
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +44,9 @@ jobs:
         with:
           version: "2026.11.16"
       - name: golangci-lint
-        run: mise run //:lint-all -- --timeout 10m
+        run: mise run //:lint -- --timeout 10m
+      - name: goreleaser check
+        run: mise exec -- goreleaser check
       - name: release check
         run: mise run //:release-check
       - name: release test

@@ -31,10 +31,11 @@ ARG COMMIT_SHA=unknown
 ENV PGM_VERSION=$VERSION
 ENV PGM_COMMIT_SHA=$COMMIT_SHA
 
-RUN go build \
-  -ldflags "-X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Version=${PGM_VERSION} -X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Commit=${PGM_COMMIT_SHA}" \
+RUN cd cmd/pgmigrate && go build \
+  -trimpath \
+  -ldflags "-s -w -X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Version=${PGM_VERSION} -X github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared.Commit=${PGM_COMMIT_SHA}" \
   -o /dist/pgmigrate \
-  ./cmd/pgmigrate
+  .
 
 # App Stage
 FROM alpine:3.21 AS app

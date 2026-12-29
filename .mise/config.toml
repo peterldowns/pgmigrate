@@ -31,53 +31,36 @@ minimum_release_age = "7d"
 # even if `go install` creates a different binary in GOBIN.
 golangci-lint = "2.14.0"
 go = "1.25.14"
+goreleaser = "2.20.6"
 
 [env]
 _.path = ['./bin']
 REPO_ROOT = "{{config_root}}"
 
 [tasks.build]
-description = "Build pgmigrate"
+description = "Build pgmigrate CLI"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 ldflags=$(./scripts/golang-ldflags.sh)
-go build -ldflags "$ldflags" -o bin/pgmigrate ./cmd/pgmigrate
+(cd "$REPO_ROOT/cmd/pgmigrate" && go build -ldflags "$ldflags" -o "$REPO_ROOT/bin/pgmigrate" .)
 '''
 
 [tasks.test]
-description = "Test all packages (root and CLI)"
+description = "Test all packages (root library and CLI)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 if [ $# -eq 0 ]; then
-  set -- ./... ./cmd/pgmigrate/...
+  (cd "$REPO_ROOT" && go test -race -count=1 ./...)
+  (cd "$REPO_ROOT/cmd/pgmigrate" && go test -race -count=1 ./...)
+else
+  go test -race -count=1 "$@"
 fi
-go test -race -count=1 "$@"
-'''
-
-[tasks.test-standalone]
-description = "Test root library standalone with GOWORK=off"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-GOWORK=off go test -race -count=1 ./... "$@"
 '''
 
 [tasks.lint]
-description = "Lint pgmigrate (read-only)"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-if [ $# -eq 0 ]; then
-  set -- ./... ./cmd/pgmigrate/...
-fi
-golangci-lint config verify --config "$REPO_ROOT/.golangci.yaml"
-golangci-lint run --config "$REPO_ROOT/.golangci.yaml" "$@"
-'''
-
-[tasks.lint-all]
-description = "Run linter across all modules (root, cmd/pgmigrate, example)"
+description = "Lint all modules (read-only)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -92,7 +75,7 @@ done
 '''
 
 [tasks.lint-fix]
-description = "Run linter with autofix across all modules"
+description = "Lint all modules with autofix"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -107,12 +90,16 @@ done
 '''
 
 [tasks.tidy]
-description = "Tidy all Go modules and sync go.work"
+description = "Tidy all Go modules"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 ./scripts/release.sh tidy "$@"
 '''
+
+[tasks.snapshot]
+description = "Build a local GoReleaser snapshot"
+run = "goreleaser release --snapshot --clean"
 
 [tasks.release-check]
 description = "Check release consistency and readiness"
@@ -131,35 +118,19 @@ set -euo pipefail
 '''
 
 [tasks.release-prepare]
-description = "Prepare Phase 1 (root) release"
+description = "Prepare a release version bump"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 ./scripts/release.sh prepare "$@"
 '''
 
-[tasks.release-prepare-submodules]
-description = "Prepare Phase 2 (submodules) release after root tag is published"
+[tasks.release-publish]
+description = "Tag, push, and warm proxy.golang.org for a release"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-./scripts/release.sh prepare-submodules "$@"
-'''
-
-[tasks.release-publish-root]
-description = "Publish Phase 1 root release tag and warm proxy.golang.org"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-./scripts/release.sh publish-root "$@"
-'''
-
-[tasks.release-publish-submodules]
-description = "Publish Phase 2 submodule release tags and warm proxy.golang.org"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-./scripts/release.sh publish-submodules "$@"
+./scripts/release.sh publish "$@"
 '''
 
 [tasks.release-goproxy]

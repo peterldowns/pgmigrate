@@ -20,7 +20,8 @@ build/
 lib/
 *.a
 
-# Go workspace checksum
+# Go workspace files (local-only; repo uses replace directives)
+go.work
 go.work.sum
 
 # AI agents
