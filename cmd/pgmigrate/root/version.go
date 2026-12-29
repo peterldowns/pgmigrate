@@ -12,7 +12,10 @@ var versionCmd = &cobra.Command{ //nolint:gochecknoglobals
 	GroupID:          "ops",
 	TraverseChildren: true,
 	RunE: func(_ *cobra.Command, _ []string) error {
-		logger, _ := shared.State.Logger()
+		logger, _, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		logger.Print(shared.VersionString())
 		return nil
 	},

@@ -50,7 +50,7 @@ in "_enum", you can use a configuration like this:
         - name: "%_enum"
 
 For more information on configuring the behavior of the dump command, please see
-the full config documentation at "pgmgirate help config".
+the full config documentation at "pgmigrate help config".
 	`),
 	Example: shared.CLIExample(`
 # Apply migrations
@@ -72,7 +72,9 @@ diff schema.sql another.sql # should show no differences
 		if len(args) == 1 && *DumpFlags.Out == "" {
 			*DumpFlags.Out = args[0]
 		}
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		database := shared.State.Database()
 		if err := shared.Validate(database); err != nil {
 			return err
@@ -99,16 +101,20 @@ diff schema.sql another.sql # should show no differences
 
 		fout := config.Dump.Out
 		if fout == "-" || fout == "" {
-			fmt.Println(contents)
-		} else {
-			file, err := os.OpenFile(fout, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
-			if err != nil {
+			if _, err := fmt.Println(contents); err != nil {
 				return err
 			}
-			defer file.Close()
-			fmt.Fprintln(file, contents)
+			return nil
 		}
-		return nil
+		file, err := os.OpenFile(fout, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(file, contents); err != nil {
+			_ = file.Close()
+			return err
+		}
+		return file.Close()
 	},
 }
 

@@ -35,7 +35,7 @@ func completeIDs(cmd *cobra.Command, args []string, prefix string) ([]string, co
 	}
 
 	state := shared.State
-	if err := state.TryParse(); err != nil {
+	if err := state.Parse(); err != nil {
 		return nil, directive
 	}
 	dir := state.Migrations()

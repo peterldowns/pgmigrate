@@ -56,14 +56,19 @@ problems.
 	GroupID:          "migrating",
 	TraverseChildren: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		shared.State.Parse()
+		if err := shared.State.Parse(); err != nil {
+			return err
+		}
 		database := shared.State.Database()
 		migrations := shared.State.Migrations()
 		if err := shared.Validate(database, migrations); err != nil {
 			return err
 		}
 
-		slogger, mlogger := shared.State.Logger()
+		slogger, mlogger, err := shared.State.Logger()
+		if err != nil {
+			return err
+		}
 		dir := os.DirFS(migrations.Value())
 		db, err := shared.OpenDB()
 		if err != nil {
