@@ -6,7 +6,7 @@ require (
 	charm.land/log/v2 v2.0.1
 	github.com/fatih/color v1.17.0
 	github.com/jackc/pgx/v5 v5.7.6
-	github.com/peterldowns/pgmigrate v0.4.0
+	github.com/peterldowns/pgmigrate v0.0.0
 	github.com/spf13/cobra v1.8.1
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -45,3 +45,5 @@ require (
 	golang.org/x/sys v0.46.0 // indirect
 	golang.org/x/text v0.30.0 // indirect
 )
+
+replace github.com/peterldowns/pgmigrate => ../..

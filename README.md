@@ -81,17 +81,6 @@ docker run -it --rm \
   pgmigrate plan
 ```
 
-#### Golang:
-I recommend installing a different way, since the installed binary will not
-contain version information.
-
-```bash
-# run it
-go run github.com/peterldowns/pgmigrate/cmd/pgmigrate@latest --help
-# install it
-go install github.com/peterldowns/pgmigrate/cmd/pgmigrate@latest
-```
-
 ## Configuration
 
 pgmigrate reads its configuration from cli flags, environment variables, and a

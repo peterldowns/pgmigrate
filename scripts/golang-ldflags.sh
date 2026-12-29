@@ -11,14 +11,19 @@
 #   ldflags=$(./scripts/golang-ldflags.sh)
 #   go build -ldflags "$ldflags" ...
 #
-VERSION=$1
-COMMIT=$2
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+VERSION="${1:-}"
+COMMIT="${2:-}"
 if [ -z "$VERSION" ]; then
-  VERSION=$(cat ./VERSION)
+  VERSION="$(cat "${REPO_ROOT}/VERSION")"
 fi
 if [ -z "$COMMIT" ]; then
-  COMMIT="$(git rev-parse --short HEAD || echo 'unknown')"
+  COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
 fi
 
 package="github.com/peterldowns/pgmigrate/cmd/pgmigrate/shared"
-echo "-X $package.Version=$VERSION -X $package.Commit=$COMMIT"
+echo "-X ${package}.Version=${VERSION} -X ${package}.Commit=${COMMIT}"

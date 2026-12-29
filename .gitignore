@@ -1,41 +1,27 @@
-# Python compiled objects
-*.pyc
+# macOS
 .DS_Store
-__pycache__
-# Python environments
-venv/
 
-# macos
-.DS_Store
-#
-# created by the vscode debugger
+# Delve / Go debugger
 __debug_bin
 
-# When you run `mise run //:build`, it stores the output in bin/
+# Build outputs (`mise run //:build`)
 bin/
 
-# Used while developing
+# Local development
 tmp/
 migrations/
 internal/private/
-
-# .pid files are sometimes created while debugging go-daemon
 *.pid
-
-# macos garbage
-.DS_Store
-**/.DS_Store
-
-# configfile
 .pgmigrate.yaml
 
-# artifacts
+# Artifacts
 dist/
 build/
 lib/
 *.a
 
-# golang workspace hashes
+# Go workspace files (local-only; repo uses replace directives)
+go.work
 go.work.sum
 
 # AI agents
