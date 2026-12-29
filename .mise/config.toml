@@ -46,7 +46,7 @@ go build -ldflags "$ldflags" -o bin/pgmigrate ./cmd/pgmigrate
 '''
 
 [tasks.test]
-description = "Test all packages"
+description = "Test all packages (root and CLI)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -56,43 +56,54 @@ fi
 go test -race -count=1 "$@"
 '''
 
+[tasks.test-standalone]
+description = "Test root library standalone with GOWORK=off"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+GOWORK=off go test -race -count=1 ./... "$@"
+'''
+
 [tasks.lint]
-description = "Lint pgmigrate"
+description = "Lint pgmigrate (read-only)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 if [ $# -eq 0 ]; then
   set -- ./... ./cmd/pgmigrate/...
 fi
-golangci-lint config verify --config .golangci.yaml
-golangci-lint run --fix --config .golangci.yaml "$@"
+golangci-lint config verify --config "$REPO_ROOT/.golangci.yaml"
+golangci-lint run --config "$REPO_ROOT/.golangci.yaml" "$@"
 '''
 
-[tasks.tag]
-description = "Tag pgmigrate library with current version"
+[tasks.lint-all]
+description = "Run linter across all modules (root, cmd/pgmigrate, example)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-raw="$(cat VERSION)"
-git tag "$raw"
+golangci-lint config verify --config "$REPO_ROOT/.golangci.yaml"
+(cd "$REPO_ROOT" && golangci-lint run --config "$REPO_ROOT/.golangci.yaml" ./... "$@")
+for gomod in "$REPO_ROOT"/cmd/*/go.mod "$REPO_ROOT"/example/go.mod; do
+  [ -f "$gomod" ] || continue
+  dir="$(dirname "$gomod")"
+  echo "linting ${dir#"$REPO_ROOT"/}"
+  (cd "$dir" && golangci-lint run --config "$REPO_ROOT/.golangci.yaml" ./... "$@")
+done
 '''
 
-[tasks.tag-cli]
-description = "Tag pgmigrate CLI with current version"
+[tasks.lint-fix]
+description = "Run linter with autofix across all modules"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-raw="$(cat VERSION)"
-git tag "cmd/pgmigrate/$raw"
-'''
-
-[tasks.tag-example]
-description = "Tag pgmigrate example with current version"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-raw="$(cat VERSION)"
-git tag "example/$raw"
+golangci-lint config verify --config "$REPO_ROOT/.golangci.yaml"
+(cd "$REPO_ROOT" && golangci-lint run --fix --config "$REPO_ROOT/.golangci.yaml" ./... "$@")
+for gomod in "$REPO_ROOT"/cmd/*/go.mod "$REPO_ROOT"/example/go.mod; do
+  [ -f "$gomod" ] || continue
+  dir="$(dirname "$gomod")"
+  echo "linting ${dir#"$REPO_ROOT"/}"
+  (cd "$dir" && golangci-lint run --fix --config "$REPO_ROOT/.golangci.yaml" ./... "$@")
+done
 '''
 
 [tasks.tidy]
@@ -100,27 +111,63 @@ description = "Tidy all Go modules and sync go.work"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-go mod tidy
-(cd cmd/pgmigrate && go mod tidy)
-(cd example && go mod tidy)
-rm -rf go.work.sum
-go mod tidy
-go work sync
-go mod tidy
+./scripts/release.sh tidy "$@"
 '''
 
-[tasks.update-version]
-description = "Set the VERSION and go.mod versions"
-usage = 'arg "<version>" help="New version string (e.g. v0.5.0)"'
+[tasks.release-check]
+description = "Check release consistency and readiness"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-OLD_VERSION="$(cat VERSION)"
-NEW_VERSION="${usage_version}"
-echo "bumping $OLD_VERSION -> $NEW_VERSION"
-echo "$NEW_VERSION" > VERSION
-find . -name 'README.md' -not -path './.git/*' -exec sed -i -e "s/$OLD_VERSION/$NEW_VERSION/g" {} +
-find . -name 'go.mod' -not -path './.git/*' -exec sed -i -e "s/pgmigrate $OLD_VERSION/pgmigrate $NEW_VERSION/g" {} +
+./scripts/release.sh check "$@"
+'''
+
+[tasks.release-test]
+description = "Run release script tests"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release_test.sh "$@"
+'''
+
+[tasks.release-prepare]
+description = "Prepare Phase 1 (root) release"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release.sh prepare "$@"
+'''
+
+[tasks.release-prepare-submodules]
+description = "Prepare Phase 2 (submodules) release after root tag is published"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release.sh prepare-submodules "$@"
+'''
+
+[tasks.release-publish-root]
+description = "Publish Phase 1 root release tag and warm proxy.golang.org"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release.sh publish-root "$@"
+'''
+
+[tasks.release-publish-submodules]
+description = "Publish Phase 2 submodule release tags and warm proxy.golang.org"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release.sh publish-submodules "$@"
+'''
+
+[tasks.release-goproxy]
+description = "Warm Go proxy for a release"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+./scripts/release.sh goproxy "$@"
 '''
 
 [tasks.build-docker]

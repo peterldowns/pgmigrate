@@ -18,7 +18,7 @@ jobs:
         ports:
           - 5433:5432
         # Use a temporary directory for data by passing --mount to the `docker`
-        # command; could also attempt to use the volumes: github serrvice
+        # command; could also attempt to use the volumes: github service
         # option.
         options: >-
           --mount type=tmpfs,destination=/var/lib/postgresql/data
@@ -33,17 +33,11 @@ jobs:
         uses: jdx/mise-action@v5
         with:
           version: "2026.11.16"
-      - run: go mod download
       - name: test all
-        run: go test -count=1 ./... ./cmd/pgmigrate/...
-      - name: test all -race
         run: mise run //:test
+      - name: test root standalone (GOWORK=off)
+        run: mise run //:test-standalone
   lint:
-    # https://github.com/golangci/golangci-lint-action?tab=readme-ov-file#annotations
-    permissions:
-      contents: read # read the repo
-      pull-requests: read # allows the 'only-new-issues' option to work
-      checks: write # annotate code in the PR
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,16 +45,19 @@ jobs:
         uses: jdx/mise-action@v5
         with:
           version: "2026.11.16"
-      - run: go mod download
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          install-mode: "none"
-          version: "v2.14.0"
-          verify: true
-          args: --config .golangci.yaml ./... ./cmd/pgmigrate/...
-      - name: go mod tidy
-        run: go mod tidy
+        run: mise run //:lint-all -- --timeout 10m
+      - name: release check
+        run: mise run //:release-check
+      - name: release test
+        run: mise run //:release-test
+      - name: tidy
+        run: mise run //:tidy
       - name: check for any changes
         run: |
-          [[ $(git status --porcelain) == "" ]] || (echo "changes detected" && exit 1)
+          if [[ -n "$(git status --porcelain)" ]]; then
+            echo "changes detected"
+            git status
+            git diff
+            exit 1
+          fi
