@@ -83,12 +83,11 @@ extensions as (
 	where
 		d.refclassid = 'pg_extension'::regclass
 		and d.classid = 'pg_proc'::regclass
-),
-functions as (
-	select
+)
+select
 	p.oid as "oid",
-	p.pronamespace::regnamespace::text as "schema",
-    p.proname as "name",
+	n.nspname as "schema",
+	p.proname as "name",
 	l.lanname as "language",
 	case p.prokind
 		when 'a' then 'agg'
@@ -112,33 +111,21 @@ functions as (
 	end as "security",
 	coalesce(pg_catalog.pg_get_function_result(p.oid), '') as "result_type",
 	coalesce(pg_catalog.pg_get_function_arguments(p.oid), '') as "argument_types",
-    pg_catalog.pg_get_functiondef(p.oid) as "definition"
+	pg_catalog.pg_get_functiondef(p.oid) as "definition"
 from pg_catalog.pg_proc p
+	join pg_catalog.pg_namespace n
+		on n.oid = p.pronamespace
 	left join extensions e
 		on p.oid = e.oid
 	left join pg_catalog.pg_language l
 		on l.oid = p.prolang
 where
 	e.oid is null
-	and pg_function_is_visible(p.oid)
-)
-select
-	f.oid,
-	f.schema,
-	f.name,
-	f.language,
-	f.kind,
-	f.volatility,
-	f.parallel,
-	f.security,
-	f.result_type,
-	f.argument_types,
-	f.definition
-from functions f
-where
-	schema = ANY($1)
+	and n.nspname = ANY($1)
 order by
 	"schema",
-	"name"
+	"name",
+	"argument_types",
+	"oid"
 ;
 `)

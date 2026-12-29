@@ -55,6 +55,97 @@ NOT NULL;
 	checkDomain(t, definition, definition)
 }
 
+func TestLoadDomainCollations(t *testing.T) {
+	t.Parallel()
+
+	setup := query(`--sql
+CREATE SCHEMA custom_schema;
+CREATE SCHEMA "MySchema";
+CREATE COLLATION public.ci_text (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION custom_schema.case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION "MySchema"."CaseInsensitive" (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE COLLATION custom_schema."dotted.ci" (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+	`)
+
+	cases := []struct {
+		name       string
+		definition string
+		expected   string
+	}{
+		{
+			name:       "pg_catalog C collation",
+			definition: `CREATE DOMAIN public.c_text AS text COLLATE "C";`,
+			expected:   "CREATE DOMAIN public.c_text AS text\nCOLLATE \"C\"\n;",
+		},
+		{
+			name:       "pg_catalog hyphenated ICU collation",
+			definition: `CREATE DOMAIN public.icu_text AS text COLLATE "und-x-icu";`,
+			expected:   "CREATE DOMAIN public.icu_text AS text\nCOLLATE \"und-x-icu\"\n;",
+		},
+		{
+			name:       "pg_catalog POSIX collation",
+			definition: `CREATE DOMAIN public.posix_text AS text COLLATE "POSIX";`,
+			expected:   "CREATE DOMAIN public.posix_text AS text\nCOLLATE \"POSIX\"\n;",
+		},
+		{
+			name:       "default collation is omitted",
+			definition: `CREATE DOMAIN public.default_text AS text COLLATE "default";`,
+			expected:   "CREATE DOMAIN public.default_text AS text\n;",
+		},
+		{
+			name:       "custom collation in public schema",
+			definition: `CREATE DOMAIN public.ci_pub AS text COLLATE public.ci_text;`,
+			expected:   "CREATE DOMAIN public.ci_pub AS text\nCOLLATE public.ci_text\n;",
+		},
+		{
+			name:       "custom collation outside search_path",
+			definition: `CREATE DOMAIN public.ci_custom AS text COLLATE custom_schema.case_insensitive;`,
+			expected:   "CREATE DOMAIN public.ci_custom AS text\nCOLLATE custom_schema.case_insensitive\n;",
+		},
+		{
+			name:       "quoted custom collation outside search_path",
+			definition: `CREATE DOMAIN public.ci_quoted AS text COLLATE "MySchema"."CaseInsensitive";`,
+			expected:   "CREATE DOMAIN public.ci_quoted AS text\nCOLLATE \"MySchema\".\"CaseInsensitive\"\n;",
+		},
+		{
+			name:       "dotted custom collation outside search_path",
+			definition: `CREATE DOMAIN public.ci_dotted AS text COLLATE custom_schema."dotted.ci";`,
+			expected:   "CREATE DOMAIN public.ci_dotted AS text\nCOLLATE custom_schema.\"dotted.ci\"\n;",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			config := schema.DumpConfig{SchemaNames: []string{"public"}}
+			var dumped string
+			dbtest(t, setup+"\n"+tc.definition, func(db *sql.DB) error {
+				domains, err := schema.LoadDomains(config, db)
+				if err != nil {
+					return err
+				}
+				if check.Equal(t, 1, len(domains)) {
+					dumped = domains[0].String()
+					check.Equal(t, tc.expected, dumped)
+				}
+				return nil
+			})
+
+			// Roundtrip the dumped DDL into a fresh database.
+			dbtest(t, setup+"\n"+dumped, func(db *sql.DB) error {
+				domains, err := schema.LoadDomains(config, db)
+				if err != nil {
+					return err
+				}
+				if check.Equal(t, 1, len(domains)) {
+					check.Equal(t, tc.expected, domains[0].String())
+				}
+				return nil
+			})
+		})
+	}
+}
+
 func TestDependentDomains(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -80,7 +80,7 @@ func LoadEnums(config DumpConfig, db *sql.DB) ([]*Enum, error) {
 var enumsQuery = query(`--sql
 SELECT t.oid as "oid",
   n.nspname as "schema",
-  pg_catalog.format_type(t.oid, NULL) AS "name",
+  t.typname AS "name",
   t.typname AS "internal_name",
   CASE WHEN t.typrelid != 0
       THEN CAST('tuple' AS pg_catalog.text)
@@ -100,8 +100,7 @@ FROM pg_catalog.pg_type t
      LEFT JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
 WHERE (t.typrelid = 0 OR (SELECT c.relkind = 'c' FROM pg_catalog.pg_class c WHERE c.oid = t.typrelid))
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_type el WHERE el.oid = t.typelem AND el.typarray = t.oid)
-  AND pg_catalog.pg_type_is_visible(t.oid)
   AND t.typcategory = 'E'
   AND n.nspname = ANY($1)
-ORDER BY 1, 2;
+ORDER BY "schema", "name", "oid";
 `)

@@ -1,7 +1,6 @@
 package schema_test
 
 import (
-	"context"
 	"database/sql"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
-	"github.com/peterldowns/pgmigrate/internal/withdb"
 )
 
 func TestExcludeObjectsOnlyDropsOwnedObjects(t *testing.T) {
@@ -55,7 +53,7 @@ $function$
 ;
 
 CREATE TABLE public.keep_table (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   name text NOT NULL
 );
 
@@ -107,11 +105,11 @@ CREATE SCHEMA IF NOT EXISTS aaa;
 CREATE SCHEMA IF NOT EXISTS bbb;
 
 CREATE TABLE aaa.metrics (
-  id bigint PRIMARY KEY NOT NULL
+  id bigint PRIMARY KEY
 );
 
 CREATE TABLE public.app_users (
-  id bigint PRIMARY KEY NOT NULL GENERATED ALWAYS AS IDENTITY,
+  id bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   email text NOT NULL
 );
 
@@ -167,7 +165,7 @@ $function$
 ;
 
 CREATE TABLE public.items (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   name text NOT NULL
 );
 		`)
@@ -194,7 +192,7 @@ $function$
 ;
 
 CREATE TABLE public.items (
-  id bigint PRIMARY KEY NOT NULL,
+  id bigint PRIMARY KEY,
   name text NOT NULL
 );
 
@@ -225,7 +223,7 @@ func TestObjectFiltersWithPartitionedTablesAndData(t *testing.T) {
 
 	original := query(`--sql
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.status_enum (name) VALUES ('active'), ('inactive');
 
@@ -246,7 +244,7 @@ INSERT INTO public.events (region, event) VALUES ('us', 'signup');
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.status_enum (name) VALUES
@@ -267,12 +265,11 @@ INSERT INTO public.status_enum (name) VALUES
 
 	t.Run("exclude_objects on partitioned parent drops explicit data rule for cascade-removed leaf", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
 		expected := query(`--sql
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 		`)
 		config := schema.DumpConfig{
@@ -282,10 +279,7 @@ CREATE TABLE public.status_enum (
 				{Name: "events_us"},
 			},
 		}
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			result, err := schema.Parse(config, db)
 			if err != nil {
 				return err
@@ -293,7 +287,6 @@ CREATE TABLE public.status_enum (
 			check.Equal(t, expected, result.String())
 			return nil
 		})
-		assert.Nil(t, err)
 
 		checkSchemaRoundtrip(t, schema.DumpConfig{SchemaNames: []string{"public"}}, expected, expected)
 	})
@@ -304,7 +297,7 @@ CREATE TABLE public.status_enum (
 CREATE SCHEMA IF NOT EXISTS public;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 		`)
 		config := schema.DumpConfig{
@@ -316,11 +309,7 @@ CREATE TABLE public.status_enum (
 
 	t.Run("rejects data dump when exclude_objects drops a child partition of an included parent", func(t *testing.T) {
 		t.Parallel()
-		ctx := context.Background()
-		err := withdb.WithDB(ctx, "pgx", func(db *sql.DB) error {
-			if _, err := db.ExecContext(ctx, original); err != nil {
-				return err
-			}
+		dbtest(t, original, func(db *sql.DB) error {
 			config := schema.DumpConfig{
 				SchemaNames:    []string{"public"},
 				ExcludeObjects: []string{"public.events_us"},
@@ -333,7 +322,6 @@ CREATE TABLE public.status_enum (
 			check.True(t, strings.Contains(err.Error(), "cannot dump data for partitioned table public.events"))
 			return nil
 		})
-		assert.Nil(t, err)
 	})
 }
 
@@ -344,12 +332,12 @@ func TestConfigDependenciesAndDataSupportStarGlobs(t *testing.T) {
 CREATE SCHEMA aaa;
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO public.status_enum (name) VALUES ('open'), ('closed');
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 INSERT INTO aaa.role_enum (name) VALUES ('admin'), ('member');
 
@@ -369,19 +357,19 @@ CREATE SCHEMA IF NOT EXISTS public;
 CREATE SCHEMA IF NOT EXISTS aaa;
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE public.z_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.a_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO public.status_enum (name) VALUES
@@ -409,19 +397,19 @@ CREATE SCHEMA IF NOT EXISTS public;
 CREATE SCHEMA IF NOT EXISTS aaa;
 
 CREATE TABLE aaa.role_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 CREATE TABLE public.z_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.a_table (
-  id integer PRIMARY KEY NOT NULL
+  id integer PRIMARY KEY
 );
 
 CREATE TABLE public.status_enum (
-  name text PRIMARY KEY NOT NULL
+  name text PRIMARY KEY
 );
 
 INSERT INTO aaa.role_enum (name) VALUES

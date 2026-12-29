@@ -39,6 +39,14 @@ func TestIdentifierExpectedInputs(t *testing.T) {
 	check.Equal(t, `"user"."user"`, pgtools.Identifier(`user`, `user`))
 }
 
+func TestIdentifierKeywords(t *testing.T) {
+	t.Parallel()
+	for _, keyword := range []string{"false", "extract", "trim", "select"} {
+		check.Equal(t, `"`+keyword+`"`, pgtools.Identifier(keyword))
+		check.Equal(t, `schema."`+keyword+`"`, pgtools.Identifier("schema", keyword))
+	}
+}
+
 // These tests are designed to show how the Identifier function behaves with
 // various inputs that are not typical, but could theoretically be passed to the
 // function.

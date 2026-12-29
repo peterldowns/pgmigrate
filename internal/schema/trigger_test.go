@@ -77,6 +77,42 @@ func TestLoadTriggersWithSameName(t *testing.T) {
 	assert.Nil(t, err)
 }
 
+func TestLoadTriggersWithSameTableAndNameAcrossSchemas(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{SchemaNames: []string{"public", "Tenant"}}
+	dbtest(t, query(`--sql
+CREATE SCHEMA "Tenant";
+CREATE SCHEMA "Audit";
+CREATE FUNCTION "Audit".record_change() RETURNS trigger
+LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+
+CREATE TABLE public.items (id integer);
+CREATE TABLE "Tenant".items (id integer);
+CREATE TRIGGER record_change BEFORE INSERT ON public.items
+FOR EACH ROW EXECUTE FUNCTION "Audit".record_change();
+CREATE TRIGGER record_change BEFORE INSERT ON "Tenant".items
+FOR EACH ROW EXECUTE FUNCTION "Audit".record_change();
+`), func(db *sql.DB) error {
+		triggers, err := schema.LoadTriggers(config, db)
+		if err != nil {
+			return err
+		}
+		if !check.Equal(t, 2, len(triggers)) {
+			return nil
+		}
+		check.Equal(t, "Tenant", triggers[0].Schema)
+		check.Equal(t, "public", triggers[1].Schema)
+		check.NotEqual(t, triggers[0].SortKey(), triggers[1].SortKey())
+		for _, trigger := range triggers {
+			check.Equal(t, "items", trigger.TableName)
+			check.Equal(t, "record_change", trigger.Name)
+			check.Equal(t, "Audit", trigger.ProcSchema)
+			check.Equal(t, "record_change", trigger.ProcName)
+		}
+		return nil
+	})
+}
+
 func TestLoadTriggersWithoutAnyTriggers(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{SchemaNames: []string{"public"}}

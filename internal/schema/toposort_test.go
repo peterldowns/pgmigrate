@@ -1,8 +1,10 @@
 package schema_test
 
 import (
+	"database/sql"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/peterldowns/testy/check"
 
 	"github.com/peterldowns/pgmigrate/internal/schema"
@@ -87,6 +89,23 @@ func TestComplicatedToposort(t *testing.T) {
 	}
 }
 
+func TestSortPreservesNodesWithSharedKey(t *testing.T) {
+	t.Parallel()
+
+	// The dependent sorts first, so it reaches the shared key through a
+	// dependency lookup. A lookup that stores one node per key drops the first b node.
+	dependent := newSnode("a", "b")
+	first := newSnode("b", "y")
+	second := newSnode("b", "z")
+	firstDependency := newSnode("y")
+	secondDependency := newSnode("z")
+	input := []snode{dependent, first, second, firstDependency, secondDependency}
+
+	// Compare whole nodes to distinguish the two members with key "b".
+	expected := []snode{firstDependency, secondDependency, first, second, dependent}
+	check.Equal(t, expected, schema.Sort(input), cmp.AllowUnexported(snode{}))
+}
+
 type snode struct {
 	key  string
 	deps []string
@@ -110,4 +129,22 @@ func asKeys(snodes []snode) []string {
 		result = append(result, snode.key)
 	}
 	return result
+}
+
+func TestSortDoesNotMutateInputs(t *testing.T) {
+	t.Parallel()
+	backing := []string{"public.other", "sentinel"}
+	child := &schema.Table{
+		Schema:         "public",
+		Name:           "a",
+		ParentSchema:   sql.NullString{String: "public", Valid: true},
+		ParentName:     sql.NullString{String: "z", Valid: true},
+		PartitionBound: sql.NullString{String: "DEFAULT", Valid: true},
+		Dependencies:   backing[:1],
+	}
+	parent := &schema.Table{Schema: "public", Name: "z"}
+	input := []*schema.Table{parent, child}
+	check.Equal(t, []*schema.Table{parent, child}, schema.Sort(input))
+	check.Equal(t, []*schema.Table{parent, child}, input)
+	check.Equal(t, []string{"public.other", "sentinel"}, backing)
 }
