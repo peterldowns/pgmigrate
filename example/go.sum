@@ -40,8 +40,6 @@ github.com/mattn/go-runewidth v0.0.23 h1:7ykA0T0jkPpzSvMS5i9uoNn2Xy3R383f9HDx3Ry
 github.com/mattn/go-runewidth v0.0.23/go.mod h1:XBkDxAl56ILZc9knddidhrOlY5R/pDhgLpndooCuJAs=
 github.com/muesli/cancelreader v0.2.2 h1:3I4Kt4BQjOR54NavqnDogx/MIoWBFa0StPA8ELUXHmA=
 github.com/muesli/cancelreader v0.2.2/go.mod h1:3XuTXfFS2VjM+HTLZY9Ak0l6eUKfijIfMUZ4EgX0QYo=
-github.com/peterldowns/pgmigrate v0.4.0 h1:HYtKy7473A958/f1tx//VhoeiFMybtUKI0q1lbjuj1Y=
-github.com/peterldowns/pgmigrate v0.4.0/go.mod h1:Iomc2QUnb/AclGmMgcObVIDRFYZeq9LNvG5miHq3Pno=
 github.com/peterldowns/pgtestdb v0.0.14 h1:myVNL8ethaPZG7CQIjZxZCXwOG428THYRbSm0mIelpU=
 github.com/peterldowns/pgtestdb v0.0.14/go.mod h1:aG99+zgvWKOdGH+vtEFTDNVmaPOJD8ldIleuwJOgacA=
 github.com/peterldowns/pgtestdb/migrators/pgmigrator v0.0.14 h1:vLKOP78wiwqUrKFjtKsUD0VkTQQjXJ8xZL4N03c1Yds=
