@@ -251,18 +251,24 @@ func rewriteDeps(selfKey string, deps []string, ownedBy map[string]string) []str
 // everything its table depends on, and on every table its foreign keys
 // reference. A Data has the same SortKey as its table.
 func (s *Schema) linkDataDependencies() {
+	if len(s.Data) == 0 {
+		return
+	}
 	tables := asMap(s.Tables)
+	type relationName struct{ schema, table string }
+	foreignTables := make(map[relationName][]string)
+	for _, con := range s.Constraints {
+		if con.Type == "foreign_key" {
+			owner := relationName{con.Schema, con.TableName}
+			foreignTables[owner] = append(foreignTables[owner], pgtools.Identifier(con.ForeignTableSchema, con.ForeignTableName))
+		}
+	}
 	for _, data := range s.Data {
 		table, ok := tables[data.SortKey()]
 		if !ok {
 			continue
 		}
-		data.dependencies = table.DependsOn()
-		for _, con := range s.Constraints {
-			if con.Type == "foreign_key" && con.Schema == table.Schema && con.TableName == table.Name {
-				data.AddDependency(pgtools.Identifier(con.ForeignTableSchema, con.ForeignTableName))
-			}
-		}
+		data.dependencies = append(table.DependsOn(), foreignTables[relationName{table.Schema, table.Name}]...)
 	}
 }
 
