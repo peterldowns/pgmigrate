@@ -499,9 +499,7 @@ func (s *Schema) String() string {
 	// Add any data-inserting statements after all other database objects have
 	// been created.
 	for _, obj := range s.Data {
-		statement := obj.String()
-		if statement != "" {
-			out.WriteString(obj.String())
+		if obj.writeSQL(&out) {
 			out.WriteString("\n\n")
 		}
 	}
