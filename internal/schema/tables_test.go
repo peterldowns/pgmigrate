@@ -52,13 +52,25 @@ func TestDumpRestoresZeroColumnTables(t *testing.T) {
 		return nil
 	})
 	dbtest(t, dump, func(db *sql.DB) error {
-		var empty, restored int
-		err := db.QueryRow("SELECT (SELECT count(*) FROM no_columns), (SELECT count(*) FROM removed_cols)").Scan(&empty, &restored)
+		var empty, restored, liveColumns int
+		err := db.QueryRow(`
+			SELECT (SELECT count(*) FROM no_columns),
+				(SELECT count(*) FROM removed_cols),
+				(SELECT count(*) FROM pg_attribute
+				 WHERE attrelid IN ('no_columns'::regclass, 'removed_cols'::regclass)
+				 AND attnum > 0 AND NOT attisdropped)
+		`).Scan(&empty, &restored, &liveColumns)
 		if err != nil {
 			return err
 		}
 		check.Equal(t, 0, empty)
 		check.Equal(t, 2, restored)
+		check.Equal(t, 0, liveColumns)
+		reparsed, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, dump, reparsed.String())
 		return nil
 	})
 }

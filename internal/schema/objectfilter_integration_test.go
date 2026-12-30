@@ -325,6 +325,34 @@ CREATE TABLE public.status_enum (
 	})
 }
 
+func TestDumpReplaysConfiguredDependencyOnQuotedTable(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{Dependencies: map[string][]string{
+		`public."A-Source".a_check`: {"Z-Target"},
+	}}
+	var dump string
+	dbtest(t, `
+		CREATE TABLE public."Z-Target" (id integer);
+		CREATE TABLE public."A-Source" (
+			id oid,
+			CONSTRAINT a_check CHECK (id <> 'public."Z-Target"'::regclass::oid)
+		);
+	`, func(db *sql.DB) error {
+		parsed, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		dump = parsed.String()
+		return nil
+	})
+	dbtest(t, dump, func(db *sql.DB) error {
+		_, err := db.Exec(`INSERT INTO public."A-Source" VALUES ('public."Z-Target"'::regclass::oid)`)
+		assert.NotEqual(t, nil, err)
+		check.True(t, strings.Contains(err.Error(), "a_check"))
+		return nil
+	})
+}
+
 func TestConfigDependenciesAndDataSupportStarGlobs(t *testing.T) {
 	t.Parallel()
 
