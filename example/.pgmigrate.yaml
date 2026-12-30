@@ -1,7 +1,8 @@
 database: "postgres://appuser:verysecret@localhost:5435/exampleapp"
 migrations: "./migrations"
-schema:
+dump:
   out: "./schema.sql"
-  name: "public"
+  schema_names:
+    - public
   data:
     - name: "%_enum"
