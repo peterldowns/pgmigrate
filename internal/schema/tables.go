@@ -337,6 +337,8 @@ func (p tablePlan) createTable() string {
 	if t.IsPartition() {
 		// A partition takes its columns from its parent.
 		def += fmt.Sprintf(" PARTITION OF %s %s", t.ParentKey(), t.PartitionBound.String)
+	} else if len(t.Columns) == 0 {
+		def += " ()"
 	} else {
 		columns := make([]string, 0, len(t.Columns))
 		for _, c := range t.Columns {
@@ -407,6 +409,7 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 	for rows.Next() {
 		var table Table
 		var column Column
+		var columnNumber sql.NullInt32
 		var collationSchema sql.NullString
 		var collationName sql.NullString
 		if err := rows.Scan(
@@ -419,7 +422,7 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 			&table.PartitionKey,
 			&table.PartitionBound,
 			&table.Comment,
-			&column.Number,
+			&columnNumber,
 			&column.Name,
 			&column.NotNull,
 			&column.DataType,
@@ -443,6 +446,10 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 			current = &table
 			tables = append(tables, current)
 		}
+		if !columnNumber.Valid {
+			continue
+		}
+		column.Number = int(columnNumber.Int32)
 		column.BelongsTo = current.OID
 		current.Columns = append(current.Columns, &column)
 	}
@@ -490,12 +497,12 @@ select
 	r.partition_bound as "table_partition_bound",
 	obj_description(r.oid) as "table_comment",
 	a.attnum as "column_number",
-	a.attname as "name",
-	a.attnotnull as "not_null",
-	format_type(atttypid, atttypmod) AS "data_type",
-	a.attidentity != '' as "is_identity",
-	a.attidentity = 'a' as "is_identity_always",
-	a.attgenerated != '' as "is_generated",
+	coalesce(a.attname, '') as "name",
+	coalesce(a.attnotnull, false) as "not_null",
+	coalesce(format_type(atttypid, atttypmod), '') as "data_type",
+	coalesce(a.attidentity != '', false) as "is_identity",
+	coalesce(a.attidentity = 'a', false) as "is_identity_always",
+	coalesce(a.attgenerated != '', false) as "is_generated",
 	col_ns.nspname AS "collation_schema",
 	col.collname AS "collation",
 	pg_get_expr(ad.adbin, ad.adrelid) as "default_def",
@@ -503,7 +510,7 @@ select
 FROM
 	r
 	left join pg_catalog.pg_attribute a
-		on r.oid = a.attrelid and a.attnum > 0
+	on r.oid = a.attrelid and a.attnum > 0 and not a.attisdropped
 	left join pg_catalog.pg_type at
 		on at.oid = a.atttypid
 	left join pg_catalog.pg_collation col
@@ -514,9 +521,6 @@ FROM
 	left join pg_catalog.pg_attrdef ad
 		on a.attrelid = ad.adrelid
 		and a.attnum = ad.adnum
-where
-	a.attisdropped is not true
-	  and r.schema = ANY($1)
 order by
 	"table_schema",
 	"table_name",

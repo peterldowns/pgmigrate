@@ -34,6 +34,35 @@ func checkSchemaRoundtrip(t *testing.T, config schema.DumpConfig, original, expe
 	})
 }
 
+func TestDumpRestoresZeroColumnTables(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{Data: []schema.Data{{Name: "removed_cols"}}}
+	var dump string
+	dbtest(t, `
+		CREATE TABLE no_columns ();
+		CREATE TABLE removed_cols (value integer);
+		INSERT INTO removed_cols VALUES (1), (2);
+		ALTER TABLE removed_cols DROP COLUMN value;
+	`, func(db *sql.DB) error {
+		parsed, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		dump = parsed.String()
+		return nil
+	})
+	dbtest(t, dump, func(db *sql.DB) error {
+		var empty, restored int
+		err := db.QueryRow("SELECT (SELECT count(*) FROM no_columns), (SELECT count(*) FROM removed_cols)").Scan(&empty, &restored)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, 0, empty)
+		check.Equal(t, 2, restored)
+		return nil
+	})
+}
+
 func TestDumpingTablesWithPartitions(t *testing.T) {
 	t.Parallel()
 

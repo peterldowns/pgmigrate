@@ -11,13 +11,14 @@ import (
 )
 
 type Data struct {
-	Schema       string   `yaml:"schema"`
-	Name         string   `yaml:"name"`
-	Columns      []string `yaml:"columns"`
-	OrderBy      string   `yaml:"order_by"`
-	isByteaCol   []bool
-	rows         []any
-	dependencies []string
+	Schema         string   `yaml:"schema"`
+	Name           string   `yaml:"name"`
+	Columns        []string `yaml:"columns"`
+	OrderBy        string   `yaml:"order_by"`
+	isByteaCol     []bool
+	rows           []any
+	zeroColumnRows int
+	dependencies   []string
 }
 
 func (d *Data) UnmarshalYAML(decode func(any) error) error {
@@ -65,6 +66,16 @@ func (d Data) String() string {
 }
 
 func (d Data) writeSQL(out *strings.Builder) bool {
+	if d.zeroColumnRows > 0 {
+		insert := fmt.Sprintf("INSERT INTO %s DEFAULT VALUES;", pgtools.Identifier(d.Schema, d.Name))
+		for i := range d.zeroColumnRows {
+			if i > 0 {
+				_ = out.WriteByte('\n')
+			}
+			out.WriteString(insert)
+		}
+		return true
+	}
 	if len(d.rows) == 0 || len(d.Columns) == 0 {
 		return false
 	}
@@ -269,6 +280,12 @@ from %s
 	}
 	target.Columns = columns
 	target.isByteaCol = isByteaCol
+	if len(columns) == 0 {
+		for rows.Next() {
+			target.zeroColumnRows++
+		}
+		return rows.Err()
+	}
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
 			return fmt.Errorf("scan failure: %w", err)
