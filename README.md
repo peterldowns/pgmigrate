@@ -137,8 +137,8 @@ dump:
         - "value"
         - "comment"
       # a valid SQL order clause to use to order the rows in the INSERT
-      # statement. The older orderBy spelling is also accepted.
-      order_by: "value asc"
+      # statement.
+      orderBy: "value asc"
 ```
 ## Usage
 

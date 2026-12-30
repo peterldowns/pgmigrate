@@ -14,30 +14,11 @@ type Data struct {
 	Schema         string   `yaml:"schema"`
 	Name           string   `yaml:"name"`
 	Columns        []string `yaml:"columns"`
-	OrderBy        string   `yaml:"order_by"`
+	OrderBy        string   `yaml:"orderBy"`
 	isByteaCol     []bool
 	rows           []any
 	zeroColumnRows int
 	dependencies   []string
-}
-
-func (d *Data) UnmarshalYAML(decode func(any) error) error {
-	var fields struct {
-		Schema        string   `yaml:"schema"`
-		Name          string   `yaml:"name"`
-		Columns       []string `yaml:"columns"`
-		OrderBy       *string  `yaml:"order_by"`
-		LegacyOrderBy string   `yaml:"orderBy"`
-	}
-	if err := decode(&fields); err != nil {
-		return err
-	}
-	d.Schema, d.Name, d.Columns = fields.Schema, fields.Name, fields.Columns
-	d.OrderBy = fields.LegacyOrderBy
-	if fields.OrderBy != nil {
-		d.OrderBy = *fields.OrderBy
-	}
-	return nil
 }
 
 func (d Data) SortKey() string {

@@ -3,6 +3,7 @@ package shared
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -12,10 +13,9 @@ func TestParseDumpDataOrderBy(t *testing.T) {
 		name, fields, want string
 		wantErr            bool
 	}{
-		{name: "documented", fields: "order_by: value asc", want: "value asc"},
-		{name: "legacy", fields: "orderBy: value desc", want: "value desc"},
-		{name: "both", fields: "orderBy: value desc\n      order_by: ''"},
-		{name: "unknown field", fields: "orderby: value asc", wantErr: true},
+		{name: "documented", fields: "orderBy: value desc", want: "value desc"},
+		{name: "snake case", fields: "order_by: value asc", wantErr: true},
+		{name: "both", fields: "orderBy: value desc\n      order_by: ''", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -27,8 +27,8 @@ func TestParseDumpDataOrderBy(t *testing.T) {
 			state := StateT{Flags: Flags{ConfigFile: &configFile}}
 			err = state.Parse()
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected an unknown field error")
+				if err == nil || !strings.Contains(err.Error(), "field order_by not found") {
+					t.Fatalf("expected an unknown field error for order_by, got %v", err)
 				}
 				return
 			}
