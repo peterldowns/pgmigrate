@@ -3,6 +3,7 @@ package schema
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/lib/pq"
 
@@ -33,16 +34,17 @@ func (e *Enum) AddDependency(dep string) {
 }
 
 func (e Enum) String() string {
-	def := fmt.Sprintf("CREATE TYPE %s AS ENUM (", pgtools.Identifier(e.Schema, e.Name))
-	lastIndex := len(e.Elements) - 1
+	var def strings.Builder
+	fmt.Fprintf(&def, "CREATE TYPE %s AS ENUM (", pgtools.Identifier(e.Schema, e.Name))
 	for i, element := range e.Elements {
-		def = fmt.Sprintf("%s\n\t%s", def, pgtools.Literal(element))
-		if i != lastIndex {
-			def += ","
+		if i > 0 {
+			_ = def.WriteByte(',')
 		}
+		def.WriteString("\n\t")
+		def.WriteString(pgtools.Literal(element))
 	}
-	def = fmt.Sprintf("%s\n);", def)
-	return def
+	def.WriteString("\n);")
+	return def.String()
 }
 
 func LoadEnums(config DumpConfig, db *sql.DB) ([]*Enum, error) {
