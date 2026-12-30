@@ -442,6 +442,9 @@ func (s *Schema) String() string {
 		out.WriteString("\n\n")
 	}
 	for _, obj := range s.Functions {
+		if obj.Kind == "agg" {
+			continue
+		}
 		out.WriteString(obj.String())
 		out.WriteString("\n\n")
 	}
@@ -455,8 +458,14 @@ func (s *Schema) String() string {
 	// - Indexes
 	// - Constraints
 	// - Triggers
+	// - Aggregates (after the functions that implement them)
 	//
 	var sortable []DBObject
+	for _, obj := range s.Functions {
+		if obj.Kind == "agg" {
+			sortable = append(sortable, obj)
+		}
+	}
 	for _, obj := range s.Sequences {
 		obj := obj
 		sortable = append(sortable, obj)

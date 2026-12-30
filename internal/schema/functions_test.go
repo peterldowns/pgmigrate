@@ -27,6 +27,39 @@ func TestLoadFunctionsWithoutAny(t *testing.T) {
 	assert.Nil(t, err)
 }
 
+func TestDumpRestoresAggregates(t *testing.T) {
+	t.Parallel()
+	checkDumpRestore(t, `
+		CREATE FUNCTION public.z_step(state integer, value integer)
+		RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT state + value';
+		CREATE AGGREGATE public.b_total(integer) (
+			SFUNC = public.z_step, STYPE = integer, INITCOND = '0',
+			COMBINEFUNC = pg_catalog.int4pl, PARALLEL = SAFE, SORTOP = OPERATOR(pg_catalog.<)
+		);
+		CREATE AGGREGATE public.b_count(*) (
+			SFUNC = pg_catalog.int8inc, STYPE = bigint, INITCOND = '0'
+		);
+		CREATE AGGREGATE public.b_median(double precision ORDER BY double precision) (
+			SFUNC = pg_catalog.ordered_set_transition, STYPE = internal,
+			FINALFUNC = pg_catalog.percentile_cont_float8_final
+		);
+		CREATE VIEW public.a_summary AS
+			SELECT public.b_total(value) AS total, public.b_count(*) AS count,
+				public.b_median(0.5) WITHIN GROUP (ORDER BY value::double precision) AS median
+			FROM (VALUES (3), (7)) AS inputs(value);
+	`, func(db *sql.DB) error {
+		var total, count int
+		var median float64
+		if err := db.QueryRow("SELECT total, count, median FROM public.a_summary").Scan(&total, &count, &median); err != nil {
+			return err
+		}
+		check.Equal(t, 10, total)
+		check.Equal(t, 2, count)
+		check.Equal(t, 5.0, median)
+		return nil
+	})
+}
+
 func TestLoadFunctionResultIsStable(t *testing.T) {
 	t.Parallel()
 	original := query(`--sql
