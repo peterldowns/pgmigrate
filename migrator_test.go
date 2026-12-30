@@ -3,7 +3,9 @@ package pgmigrate_test
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx driver
 	"github.com/peterldowns/testy/assert"
@@ -233,6 +235,39 @@ func TestApplyFailsWithInvalidSQL(t *testing.T) {
 		applied, err := migrator.Applied(ctx, db)
 		check.Nil(t, err)
 		check.Equal(t, 0, len(applied))
+		return nil
+	})
+	assert.Nil(t, err)
+}
+
+func TestApplyRejectsCopyFromStdin(t *testing.T) {
+	t.Parallel()
+	err := withdb.WithDB(context.Background(), "pgx", func(db *sql.DB) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		m := pgmigrate.NewMigrator([]pgmigrate.Migration{{
+			ID: "0001_copy",
+			SQL: `CREATE TABLE copy_target (value text);
+				/* outer /* nested */ comment */
+				cOpY public.copy_target (value) FrOm /* input */ StDiN;
+				value
+				\.
+			`,
+		}})
+		_, err := m.Migrate(ctx, db)
+		if err == nil || !strings.Contains(err.Error(), "COPY FROM STDIN") {
+			t.Fatalf("expected a COPY FROM STDIN error, got %v", err)
+		}
+		applied, err := m.Applied(ctx, db)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, 0, len(applied))
+		var tableCreated bool
+		if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.copy_target') IS NOT NULL").Scan(&tableCreated); err != nil {
+			return err
+		}
+		check.Equal(t, false, tableCreated)
 		return nil
 	})
 	assert.Nil(t, err)

@@ -295,6 +295,8 @@ You can do anything you'd like in a migration except for the following limitatio
 run each migration inside of a transaction.
 - migrations **must not** use `CREATE INDEX CONCURRENTLY` as this is guaranteed to fail
 inside of a transaction.
+- migrations **must not** use `COPY ... FROM STDIN`. Use `INSERT` statements to
+include inline data.
 
 ### preventing conflicts
 You may be wondering, how is running "any previously unapplied migration" safe? 

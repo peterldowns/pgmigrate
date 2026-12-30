@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/peterldowns/pgmigrate/internal/multierr"
@@ -306,7 +307,7 @@ func (m *Migrator) applyMigration(ctx context.Context, db Executor, migration Mi
 	m.info(ctx, "applying migration", fields...)
 	return m.inTx(ctx, db, func(tx *sql.Tx) error {
 		// Run the migration SQL
-		_, err := tx.ExecContext(ctx, migration.SQL)
+		err := execMigrationSQL(ctx, tx, migration)
 		finishedAt := time.Now().UTC()
 		executionTimeMs := finishedAt.Sub(startedAt).Milliseconds()
 		fields = append(fields,
@@ -344,6 +345,26 @@ func (m *Migrator) applyMigration(ctx context.Context, db Executor, migration Mi
 		m.info(ctx, "marked as applied", fields...)
 		return nil
 	})
+}
+
+func execMigrationSQL(ctx context.Context, tx *sql.Tx, migration Migration) error {
+	copyFromStdin := pgtools.HasCopyFromStdin(migration.SQL, true)
+	if strings.Contains(migration.SQL, "\\") {
+		if withEscapes := pgtools.HasCopyFromStdin(migration.SQL, false); withEscapes != copyFromStdin {
+			var standardStrings bool
+			if err := tx.QueryRowContext(ctx, "SELECT current_setting('standard_conforming_strings')::boolean").Scan(&standardStrings); err != nil {
+				return err
+			}
+			if !standardStrings {
+				copyFromStdin = withEscapes
+			}
+		}
+	}
+	if copyFromStdin {
+		return fmt.Errorf("migration %q uses COPY FROM STDIN, which pgmigrate does not support", migration.ID)
+	}
+	_, err := tx.ExecContext(ctx, migration.SQL)
+	return err
 }
 
 // Verify returns a list of [VerificationError]s with warnings for any migrations that:
