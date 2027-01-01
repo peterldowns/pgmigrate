@@ -25,6 +25,49 @@ func TestParseDataWithoutTargets(t *testing.T) {
 	})
 }
 
+func TestDumpDataCanBeReplayedWithForeignKeys(t *testing.T) {
+	t.Parallel()
+	config := schema.DumpConfig{Data: []schema.Data{{Name: "*"}}}
+	var dump string
+	dbtest(t, `
+		CREATE TABLE z_accounts (id integer PRIMARY KEY);
+		CREATE TABLE m_orders (
+			id integer PRIMARY KEY,
+			account_id integer NOT NULL REFERENCES z_accounts
+		);
+		CREATE TABLE a_order_items (
+			id integer PRIMARY KEY,
+			order_id integer NOT NULL REFERENCES m_orders
+		);
+		INSERT INTO z_accounts VALUES (7);
+		INSERT INTO m_orders VALUES (12, 7);
+		INSERT INTO a_order_items VALUES (23, 12);
+	`, func(db *sql.DB) error {
+		parsed, err := schema.Parse(config, db)
+		if err != nil {
+			return err
+		}
+		dump = parsed.String()
+		return nil
+	})
+	dbtest(t, dump, func(db *sql.DB) error {
+		var item, order, account int
+		err := db.QueryRow(`
+			SELECT i.id, o.id, a.id
+			FROM a_order_items i
+			JOIN m_orders o ON o.id = i.order_id
+			JOIN z_accounts a ON a.id = o.account_id
+		`).Scan(&item, &order, &account)
+		if err != nil {
+			return err
+		}
+		check.Equal(t, 23, item)
+		check.Equal(t, 12, order)
+		check.Equal(t, 7, account)
+		return nil
+	})
+}
+
 func TestParseDataTargetAttributes(t *testing.T) {
 	t.Parallel()
 	config := schema.DumpConfig{

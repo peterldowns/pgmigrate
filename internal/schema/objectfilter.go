@@ -68,36 +68,25 @@ func (s *Schema) applyObjectFilters() error {
 	}
 	s.Functions = functions
 
-	allTablesByKey := asMap(s.Tables)
-	parentsWithExcludedPartitions := make(map[string]struct{})
+	tree := newPartitionTree(s.Tables)
+	var excludedRoots []string
+	for _, table := range s.Tables {
+		if !selector.keep(table.Schema, table.Name) {
+			excludedRoots = append(excludedRoots, table.SortKey())
+		}
+	}
+	for key, parent := range tree.parents {
+		// Explicit exclusions can also name parents outside the selected
+		// schemas. IncludeObjects applies only to the loaded tables.
+		if selector.excluded(parent.schema, parent.name) {
+			excludedRoots = append(excludedRoots, key)
+		}
+	}
+	excludedTables := tree.descendants(excludedRoots)
 	tables := make([]*Table, 0, len(s.Tables))
 	for _, table := range s.Tables {
-		keep := selector.keep(table.Schema, table.Name)
-		var ancestors []tableRef
-		if table.IsPartition() {
-			ancestors = partitionAncestors(table, allTablesByKey)
-			if keep {
-				// Drop this partition if any ancestor was excluded via ExcludeObjects,
-				// or if an in-schema ancestor was omitted by IncludeObjects, so we do
-				// not emit `PARTITION OF` referencing a missing parent table.
-				for _, ancestor := range ancestors {
-					if selector.excluded(ancestor.schema, ancestor.name) {
-						keep = false
-						break
-					}
-					if _, inSchema := allTablesByKey[ancestor.key]; inSchema && !selector.keep(ancestor.schema, ancestor.name) {
-						keep = false
-						break
-					}
-				}
-			}
-		}
-		if keep {
+		if _, excluded := excludedTables[table.SortKey()]; !excluded {
 			tables = append(tables, table)
-			continue
-		}
-		for _, ancestor := range ancestors {
-			parentsWithExcludedPartitions[ancestor.key] = struct{}{}
 		}
 	}
 	s.Tables = tables
@@ -121,6 +110,10 @@ func (s *Schema) applyObjectFilters() error {
 		includedRelations[view.SortKey()] = struct{}{}
 	}
 
+	var parentsWithExcludedPartitions map[string]struct{}
+	if len(s.Data) > 0 {
+		parentsWithExcludedPartitions = tree.ancestors(excludedTables)
+	}
 	dataEntries := make([]*Data, 0, len(s.Data))
 	for _, data := range s.Data {
 		key := data.SortKey()

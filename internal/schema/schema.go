@@ -251,18 +251,24 @@ func rewriteDeps(selfKey string, deps []string, ownedBy map[string]string) []str
 // everything its table depends on, and on every table its foreign keys
 // reference. A Data has the same SortKey as its table.
 func (s *Schema) linkDataDependencies() {
+	if len(s.Data) == 0 {
+		return
+	}
 	tables := asMap(s.Tables)
+	type relationName struct{ schema, table string }
+	foreignTables := make(map[relationName][]string)
+	for _, con := range s.Constraints {
+		if con.Type == "foreign_key" {
+			owner := relationName{con.Schema, con.TableName}
+			foreignTables[owner] = append(foreignTables[owner], pgtools.Identifier(con.ForeignTableSchema, con.ForeignTableName))
+		}
+	}
 	for _, data := range s.Data {
 		table, ok := tables[data.SortKey()]
 		if !ok {
 			continue
 		}
-		data.dependencies = table.DependsOn()
-		for _, con := range s.Constraints {
-			if con.Type == "foreign_key" && con.Schema == table.Schema && con.TableName == table.Name {
-				data.AddDependency(pgtools.Identifier(con.ForeignTableSchema, con.ForeignTableName))
-			}
-		}
+		data.dependencies = append(table.DependsOn(), foreignTables[relationName{table.Schema, table.Name}]...)
 	}
 }
 
@@ -442,6 +448,9 @@ func (s *Schema) String() string {
 		out.WriteString("\n\n")
 	}
 	for _, obj := range s.Functions {
+		if obj.Kind == "agg" {
+			continue
+		}
 		out.WriteString(obj.String())
 		out.WriteString("\n\n")
 	}
@@ -455,8 +464,14 @@ func (s *Schema) String() string {
 	// - Indexes
 	// - Constraints
 	// - Triggers
+	// - Aggregates (after the functions that implement them)
 	//
 	var sortable []DBObject
+	for _, obj := range s.Functions {
+		if obj.Kind == "agg" {
+			sortable = append(sortable, obj)
+		}
+	}
 	for _, obj := range s.Sequences {
 		obj := obj
 		sortable = append(sortable, obj)
@@ -490,9 +505,7 @@ func (s *Schema) String() string {
 	// Add any data-inserting statements after all other database objects have
 	// been created.
 	for _, obj := range s.Data {
-		statement := obj.String()
-		if statement != "" {
-			out.WriteString(obj.String())
+		if obj.writeSQL(&out) {
 			out.WriteString("\n\n")
 		}
 	}
@@ -557,41 +570,4 @@ func (s *Schema) namedObjects() []namedDBObject {
 		objects = append(objects, namedDBObject{schema: obj.Schema, name: obj.Name, key: obj.SortKey(), obj: obj})
 	}
 	return objects
-}
-
-func (s *Schema) applyConfigDependencies() {
-	if len(s.DumpConfig.Dependencies) == 0 {
-		return
-	}
-	objects := s.namedObjects()
-	for targetPattern, depPatterns := range s.DumpConfig.Dependencies {
-		targetPattern = strings.TrimSpace(targetPattern)
-		if targetPattern == "" {
-			continue
-		}
-		for _, target := range objects {
-			if targetPattern != target.key && !matchIdentifierGlob(targetPattern, target.schema, target.name) {
-				continue
-			}
-			for _, depPattern := range depPatterns {
-				depPattern = strings.TrimSpace(depPattern)
-				if depPattern == "" {
-					continue
-				}
-				matched := false
-				for _, depObj := range objects {
-					if depObj.key == target.key {
-						continue
-					}
-					if depPattern == depObj.key || matchIdentifierGlob(depPattern, depObj.schema, depObj.name) {
-						target.obj.AddDependency(depObj.key)
-						matched = true
-					}
-				}
-				if !matched && !strings.ContainsRune(depPattern, '*') {
-					target.obj.AddDependency(depPattern)
-				}
-			}
-		}
-	}
 }

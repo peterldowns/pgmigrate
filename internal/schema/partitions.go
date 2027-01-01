@@ -11,9 +11,8 @@ import (
 // time-range partitions) can be omitted from the dumped schema while keeping
 // their parent `PARTITION BY` definitions intact.
 //
-// Matching walks each partition's full ancestor chain so excluding a parent
-// also excludes nested sub-partitions. It removes objects owned by excluded
-// partitions (indexes, constraints, triggers, sequences, and dependency edges).
+// Excluding a parent also excludes nested sub-partitions and removes their
+// indexes, constraints, triggers, sequences, and dependency edges.
 // Because `SELECT` on a partitioned parent reads rows from its descendants, any
 // dump.data rule targeting an excluded partition or a parent with excluded
 // partitions is rejected rather than emitting INSERT statements that would fail
@@ -24,50 +23,32 @@ func (s *Schema) applyPartitionExclusions() error {
 		return nil
 	}
 
-	tablesByKey := asMap(s.Tables)
-	excludedTables := make(map[string]struct{})
-	parentsWithExcludedPartitions := make(map[string]struct{})
-
-	for _, table := range s.Tables {
-		if table.PartitionKey.Valid && matcher.matches(table.Schema, table.Name) {
-			parentsWithExcludedPartitions[table.SortKey()] = struct{}{}
+	tree := newPartitionTree(s.Tables)
+	var roots []string
+	for _, parent := range tree.parents {
+		if matcher.matches(parent.schema, parent.name) {
+			roots = append(roots, parent.children...)
 		}
 	}
+	excludedTables := tree.descendants(roots)
 
-	for _, table := range s.Tables {
-		if !table.IsPartition() {
-			continue
-		}
-		// Walk from this partition up to its root partitioned table so we can:
-		//   1. Exclude the table if any ancestor matches ExcludePartitions
-		//      (e.g. matching `events` excludes both `events_2025` and `events_2025_us`).
-		//   2. Mark every ancestor in parentsWithExcludedPartitions so dump.data
-		//      is rejected on the root table too (e.g. matching `events_2025` keeps
-		//      `events_2025`, removes `events_2025_us`, and rejects data for `events`
-		//      because `SELECT` on `events` reads rows from the omitted leaf).
-		ancestors := partitionAncestors(table, tablesByKey)
-		excluded := false
-		for _, ancestor := range ancestors {
-			if matcher.matches(ancestor.schema, ancestor.name) {
-				excluded = true
-				break
+	if len(s.Data) > 0 {
+		parentsWithExcludedPartitions := tree.ancestors(excludedTables)
+		// A matching partitioned table can receive rows from partitions
+		// outside the selected schemas, even if no child table was loaded.
+		for _, table := range s.Tables {
+			if table.PartitionKey.Valid && matcher.matches(table.Schema, table.Name) {
+				parentsWithExcludedPartitions[table.SortKey()] = struct{}{}
 			}
 		}
-		if excluded {
-			excludedTables[table.SortKey()] = struct{}{}
-			for _, ancestor := range ancestors {
-				parentsWithExcludedPartitions[ancestor.key] = struct{}{}
+		for _, data := range s.Data {
+			key := data.SortKey()
+			if _, ok := excludedTables[key]; ok {
+				return fmt.Errorf("cannot dump data for excluded partition %s", key)
 			}
-		}
-	}
-
-	for _, data := range s.Data {
-		key := data.SortKey()
-		if _, ok := excludedTables[key]; ok {
-			return fmt.Errorf("cannot dump data for excluded partition %s", key)
-		}
-		if _, ok := parentsWithExcludedPartitions[key]; ok {
-			return fmt.Errorf("cannot dump data for partitioned table %s when its partitions are excluded", key)
+			if _, ok := parentsWithExcludedPartitions[key]; ok {
+				return fmt.Errorf("cannot dump data for partitioned table %s when its partitions are excluded", key)
+			}
 		}
 	}
 
@@ -139,39 +120,66 @@ func (s *Schema) applyPartitionExclusions() error {
 	return nil
 }
 
-type tableRef struct {
-	schema string
-	name   string
-	key    string
+type partitionParent struct {
+	schema   string
+	name     string
+	children []string
 }
 
-// partitionAncestors walks a partition's parent links upward (direct parent,
-// grandparent, ..., root) and returns every ancestor it reaches.
-//
-// The top-most parent may live in a schema outside DumpConfig.SchemaNames and
-// therefore be absent from tablesByKey; it is still included as the last entry
-// so rules targeting that parent still match. The visited set guards against
-// cycles if Table values are constructed manually.
-func partitionAncestors(table *Table, tablesByKey map[string]*Table) []tableRef {
-	var ancestors []tableRef
-	seen := map[string]struct{}{table.SortKey(): {}}
-	cur := table
-	for cur.IsPartition() {
-		parentKey := cur.ParentKey()
-		ancestors = append(ancestors, tableRef{
-			schema: cur.ParentSchema.String,
-			name:   cur.ParentName.String,
-			key:    parentKey,
-		})
-		if _, ok := seen[parentKey]; ok {
-			break
+// Partition links include parents outside the selected schemas so rules can
+// still match those parents.
+type partitionTree struct {
+	parents    map[string]partitionParent
+	parentKeys map[string]string
+}
+
+func newPartitionTree(tables []*Table) partitionTree {
+	tree := partitionTree{
+		parents:    make(map[string]partitionParent),
+		parentKeys: make(map[string]string),
+	}
+	for _, table := range tables {
+		if !table.IsPartition() {
+			continue
 		}
-		seen[parentKey] = struct{}{}
-		parent, ok := tablesByKey[parentKey]
-		if !ok {
-			break
+		childKey, parentKey := table.SortKey(), table.ParentKey()
+		parent := tree.parents[parentKey]
+		parent.schema, parent.name = table.ParentSchema.String, table.ParentName.String
+		parent.children = append(parent.children, childKey)
+		tree.parents[parentKey] = parent
+		tree.parentKeys[childKey] = parentKey
+	}
+	return tree
+}
+
+// descendants returns the supplied roots and their descendants. Each node
+// expands its children only once, even when exclusions overlap.
+func (tree partitionTree) descendants(roots []string) map[string]struct{} {
+	excluded := make(map[string]struct{}, len(roots))
+	for len(roots) > 0 {
+		last := len(roots) - 1
+		key := roots[last]
+		roots = roots[:last]
+		if _, visited := excluded[key]; visited {
+			continue
 		}
-		cur = parent
+		excluded[key] = struct{}{}
+		roots = append(roots, tree.parents[key].children...)
+	}
+	return excluded
+}
+
+// ancestors marks every parent that could read rows from an omitted partition.
+// A marked parent already has its own ancestors accounted for by the walk.
+func (tree partitionTree) ancestors(omitted map[string]struct{}) map[string]struct{} {
+	ancestors := make(map[string]struct{})
+	for key := range omitted {
+		for parent, ok := tree.parentKeys[key]; ok; parent, ok = tree.parentKeys[parent] {
+			if _, visited := ancestors[parent]; visited {
+				break
+			}
+			ancestors[parent] = struct{}{}
+		}
 	}
 	return ancestors
 }

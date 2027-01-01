@@ -380,6 +380,7 @@ dump:
     - "-- custom dump footer"
   data:
     - name: status_enum
+      orderBy: code DESC
 `, dbURL)
 		writeFile(t, filepath.Join(cwd, ".pgmigrate.yaml"), cfgContent)
 
@@ -394,8 +395,7 @@ dump:
 		check.True(t, strings.HasSuffix(strings.TrimSpace(cfgDump), "-- custom dump footer"))
 		check.True(t, strings.Contains(cfgDump, "CREATE TABLE public.users"))
 		check.False(t, strings.Contains(cfgDump, "ignored_audit"))
-		check.True(t, strings.Contains(cfgDump, "INSERT INTO"))
-		check.True(t, strings.Contains(cfgDump, "'active'"))
+		check.True(t, strings.Contains(cfgDump, "INSERT INTO public.status_enum (code) VALUES\n('archived'),\n('active')\n;"))
 
 		// Regression: `dump --out` pointing to a directory fails cleanly without panic.
 		dirTarget := filepath.Join(cwd, "not_a_file")

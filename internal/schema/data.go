@@ -11,13 +11,14 @@ import (
 )
 
 type Data struct {
-	Schema       string   `yaml:"schema"`
-	Name         string   `yaml:"name"`
-	Columns      []string `yaml:"columns"`
-	OrderBy      string   `yaml:"orderBy"`
-	isByteaCol   []bool
-	rows         []any
-	dependencies []string
+	Schema         string   `yaml:"schema"`
+	Name           string   `yaml:"name"`
+	Columns        []string `yaml:"columns"`
+	OrderBy        string   `yaml:"orderBy"`
+	isByteaCol     []bool
+	rows           []any
+	zeroColumnRows int
+	dependencies   []string
 }
 
 func (d Data) SortKey() string {
@@ -40,22 +41,43 @@ func tsToString(t time.Time) string {
 }
 
 func (d Data) String() string {
+	var out strings.Builder
+	d.writeSQL(&out)
+	return out.String()
+}
+
+func (d Data) writeSQL(out *strings.Builder) bool {
+	if d.zeroColumnRows > 0 {
+		insert := fmt.Sprintf("INSERT INTO %s DEFAULT VALUES;", pgtools.Identifier(d.Schema, d.Name))
+		for i := range d.zeroColumnRows {
+			if i > 0 {
+				_ = out.WriteByte('\n')
+			}
+			out.WriteString(insert)
+		}
+		return true
+	}
 	if len(d.rows) == 0 || len(d.Columns) == 0 {
-		return ""
+		return false
 	}
 	quotedCols := make([]string, len(d.Columns))
 	for i, col := range d.Columns {
 		quotedCols[i] = pgtools.Identifier(col)
 	}
-	prelude := fmt.Sprintf("INSERT INTO %s (%s) VALUES\n", pgtools.Identifier(d.Schema, d.Name), strings.Join(quotedCols, ", "))
+	fmt.Fprintf(out, "INSERT INTO %s (%s) VALUES\n", pgtools.Identifier(d.Schema, d.Name), strings.Join(quotedCols, ", "))
 	rowLen := len(d.Columns)
-	out := prelude
 	for i := 0; i < len(d.rows); i += rowLen {
 		rowValues := d.rows[i : i+rowLen]
-		values := make([]string, 0, len(rowValues))
+		if i > 0 {
+			out.WriteString(",\n")
+		}
+		_ = out.WriteByte('(')
 		for colIdx, val := range rowValues {
+			if colIdx > 0 {
+				out.WriteString(", ")
+			}
 			if val == nil {
-				values = append(values, "null")
+				out.WriteString("null")
 				continue
 			}
 			var literal string
@@ -67,7 +89,9 @@ func (d Data) String() string {
 			case []byte:
 				if d.isByteaCol[colIdx] {
 					// PostgreSQL reads the hex digits after \x as the original bytes.
-					values = append(values, `'\x`+hex.EncodeToString(tval)+`'`)
+					out.WriteString(`'\x`)
+					out.WriteString(hex.EncodeToString(tval))
+					_ = out.WriteByte('\'')
 					continue
 				}
 				literal = string(tval)
@@ -78,16 +102,12 @@ func (d Data) String() string {
 			default:
 				literal = fmt.Sprintf("%v", tval)
 			}
-			values = append(values, pgtools.Literal(literal))
+			out.WriteString(pgtools.Literal(literal))
 		}
-		out += fmt.Sprintf("(%s)", strings.Join(values, ", "))
-		if i != len(d.rows)-rowLen {
-			out += ",\n"
-		} else {
-			out += "\n;"
-		}
+		_ = out.WriteByte(')')
 	}
-	return out
+	out.WriteString("\n;")
+	return true
 }
 
 var dataRelationsQuery = query(`--sql
@@ -241,6 +261,12 @@ from %s
 	}
 	target.Columns = columns
 	target.isByteaCol = isByteaCol
+	if len(columns) == 0 {
+		for rows.Next() {
+			target.zeroColumnRows++
+		}
+		return rows.Err()
+	}
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
 			return fmt.Errorf("scan failure: %w", err)

@@ -117,8 +117,16 @@ func planTable(t *Table) tablePlan {
 		inlineSerials:     map[string]string{},
 		identitySequences: map[string]*Sequence{},
 	}
+	constraintIndexes := make(map[string]bool, len(t.Constraints))
+	primaryKeyColumns := make(map[string]bool)
 	for _, con := range t.Constraints {
-		if column, key, ok := inlineKey(t, con); ok {
+		constraintIndexes[con.Index] = true
+		if con.Type == "primary_key" && len(con.LocalColumns) == 1 {
+			primaryKeyColumns[con.LocalColumns[0]] = true
+		}
+	}
+	for _, con := range t.Constraints {
+		if column, key, ok := inlineKey(t, con, primaryKeyColumns); ok {
 			p.inlineKeys[column] = key
 		} else {
 			p.constraints = append(p.constraints, con)
@@ -127,13 +135,11 @@ func planTable(t *Table) tablePlan {
 	for _, index := range t.Indexes {
 		// The index behind a PRIMARY KEY, UNIQUE or EXCLUDE constraint is
 		// created by that constraint, however the constraint is written.
-		backsConstraint := slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
-			return con.Index == index.Name
-		})
-		if !backsConstraint {
+		if !constraintIndexes[index.Name] {
 			p.indexes = append(p.indexes, index)
 		}
 	}
+	var columnsByName map[string]*Column
 	for _, seq := range t.Sequences {
 		// An identity column creates and owns its sequence by itself.
 		if seq.IsIdentity {
@@ -143,7 +149,13 @@ func planTable(t *Table) tablePlan {
 			continue
 		}
 		// A default-parameter serial sequence collapses into the column type.
-		if column, serialType, ok := inlineSerial(t, seq); ok {
+		if columnsByName == nil {
+			columnsByName = make(map[string]*Column, len(t.Columns))
+			for _, col := range t.Columns {
+				columnsByName[col.Name] = col
+			}
+		}
+		if column, serialType, ok := inlineSerial(t, seq, columnsByName[seq.ColumnName.String]); ok {
 			p.inlineSerials[column] = serialType
 			continue
 		}
@@ -160,7 +172,7 @@ func planTable(t *Table) tablePlan {
 // loses nothing: creating the column with the bare key must give back exactly
 // this constraint. Every other constraint is added with ALTER TABLE ... ADD
 // CONSTRAINT, which spells out its name and its full definition.
-func inlineKey(t *Table, con *Constraint) (column, key string, ok bool) {
+func inlineKey(t *Table, con *Constraint, primaryKeyColumns map[string]bool) (column, key string, ok bool) {
 	// A partition has no column definitions, and a bare key covers one column.
 	if t.IsPartition() || len(con.LocalColumns) != 1 {
 		return "", "", false
@@ -188,7 +200,7 @@ func inlineKey(t *Table, con *Constraint) (column, key string, ok bool) {
 		// A bare key has no room for INCLUDE, DEFERRABLE, NULLS NOT DISTINCT,
 		// or anything else Postgres prints beyond `<key> (<column>)`.
 		return "", "", false
-	case con.Type == "unique" && t.hasPrimaryKeyOn(column):
+	case con.Type == "unique" && primaryKeyColumns[column]:
 		// Postgres silently drops a UNIQUE written next to a PRIMARY KEY on
 		// the same column of a CREATE TABLE, so this one is added afterwards.
 		return "", "", false
@@ -205,12 +217,6 @@ func isBareKey(definition, key, column string) bool {
 	return definition == key+" ("+column+")" || definition == key+" ("+quoted+")"
 }
 
-func (t *Table) hasPrimaryKeyOn(column string) bool {
-	return slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
-		return con.Type == "primary_key" && slices.Equal(con.LocalColumns, []string{column})
-	})
-}
-
 // inlineSerial decides whether an owned, non-identity sequence can be collapsed
 // into a column's smallserial/serial/bigserial shorthand type.
 //
@@ -218,18 +224,11 @@ func (t *Table) hasPrimaryKeyOn(column string) bool {
 // the column with that shorthand type must recreate the exact same column type,
 // NOT NULL constraint, default expression, sequence name, sequence options, and
 // ownership.
-func inlineSerial(t *Table, seq *Sequence) (column, serialType string, ok bool) {
+func inlineSerial(t *Table, seq *Sequence, col *Column) (column, serialType string, ok bool) {
 	if t.IsPartition() || seq.IsIdentity || !seq.ColumnName.Valid || seq.Schema != t.Schema {
 		return "", "", false
 	}
 	column = seq.ColumnName.String
-	var col *Column
-	for _, c := range t.Columns {
-		if c.Name == column {
-			col = c
-			break
-		}
-	}
 	if col == nil || !col.NotNull || col.IsIdentity || col.IsGenerated || col.Collation.Valid {
 		return "", "", false
 	}
@@ -337,6 +336,8 @@ func (p tablePlan) createTable() string {
 	if t.IsPartition() {
 		// A partition takes its columns from its parent.
 		def += fmt.Sprintf(" PARTITION OF %s %s", t.ParentKey(), t.PartitionBound.String)
+	} else if len(t.Columns) == 0 {
+		def += " ()"
 	} else {
 		columns := make([]string, 0, len(t.Columns))
 		for _, c := range t.Columns {
@@ -407,6 +408,7 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 	for rows.Next() {
 		var table Table
 		var column Column
+		var columnNumber sql.NullInt32
 		var collationSchema sql.NullString
 		var collationName sql.NullString
 		if err := rows.Scan(
@@ -419,7 +421,7 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 			&table.PartitionKey,
 			&table.PartitionBound,
 			&table.Comment,
-			&column.Number,
+			&columnNumber,
 			&column.Name,
 			&column.NotNull,
 			&column.DataType,
@@ -443,6 +445,10 @@ func LoadTables(config DumpConfig, db *sql.DB) ([]*Table, error) {
 			current = &table
 			tables = append(tables, current)
 		}
+		if !columnNumber.Valid {
+			continue
+		}
+		column.Number = int(columnNumber.Int32)
 		column.BelongsTo = current.OID
 		current.Columns = append(current.Columns, &column)
 	}
@@ -490,12 +496,12 @@ select
 	r.partition_bound as "table_partition_bound",
 	obj_description(r.oid) as "table_comment",
 	a.attnum as "column_number",
-	a.attname as "name",
-	a.attnotnull as "not_null",
-	format_type(atttypid, atttypmod) AS "data_type",
-	a.attidentity != '' as "is_identity",
-	a.attidentity = 'a' as "is_identity_always",
-	a.attgenerated != '' as "is_generated",
+	coalesce(a.attname, '') as "name",
+	coalesce(a.attnotnull, false) as "not_null",
+	coalesce(format_type(atttypid, atttypmod), '') as "data_type",
+	coalesce(a.attidentity != '', false) as "is_identity",
+	coalesce(a.attidentity = 'a', false) as "is_identity_always",
+	coalesce(a.attgenerated != '', false) as "is_generated",
 	col_ns.nspname AS "collation_schema",
 	col.collname AS "collation",
 	pg_get_expr(ad.adbin, ad.adrelid) as "default_def",
@@ -503,7 +509,7 @@ select
 FROM
 	r
 	left join pg_catalog.pg_attribute a
-		on r.oid = a.attrelid and a.attnum > 0
+	on r.oid = a.attrelid and a.attnum > 0 and not a.attisdropped
 	left join pg_catalog.pg_type at
 		on at.oid = a.atttypid
 	left join pg_catalog.pg_collation col
@@ -514,9 +520,6 @@ FROM
 	left join pg_catalog.pg_attrdef ad
 		on a.attrelid = ad.adrelid
 		and a.attnum = ad.adnum
-where
-	a.attisdropped is not true
-	  and r.schema = ANY($1)
 order by
 	"table_schema",
 	"table_name",

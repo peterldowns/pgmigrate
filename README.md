@@ -110,13 +110,14 @@ migrations: "./tmp/migrations"
 # give this in the form "schema.table" to explicitly set the schema.
 table_name: "custom_schema.custom_table"
 # this key configures the "dump" command.
-schema:
-  # the name of the schema to dump, defaults to "public"
-  name: "public"
+dump:
+  # the schemas to dump, defaults to ["public"]
+  schema_names:
+    - public
   # the file to which to write the dump, defaults to "-" (stdout)
   # if this is relative, it is treated as relative to wherever the
   # "pgmigrate" command is invoked, NOT as relative to this config file.
-  file: "./schema.sql"
+  out: "./schema.sql"
   # any explicit dependencies between database objects that are
   # necessary for the dumped schema to apply successfully.
   dependencies:
@@ -137,7 +138,7 @@ schema:
         - "comment"
       # a valid SQL order clause to use to order the rows in the INSERT
       # statement.
-      order_by: "value asc"
+      orderBy: "value asc"
 ```
 ## Usage
 
@@ -294,6 +295,8 @@ You can do anything you'd like in a migration except for the following limitatio
 run each migration inside of a transaction.
 - migrations **must not** use `CREATE INDEX CONCURRENTLY` as this is guaranteed to fail
 inside of a transaction.
+- migrations **must not** use `COPY ... FROM STDIN`. Use `INSERT` statements to
+include inline data.
 
 ### preventing conflicts
 You may be wondering, how is running "any previously unapplied migration" safe? 

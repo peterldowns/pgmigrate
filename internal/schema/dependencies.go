@@ -75,11 +75,11 @@ functions_tables_and_views as (
 	-- included:
 	--   'f' == normal function
 	--   'p' == procedure
-	-- excluded:
 	--   'a' == aggregate function
+	-- excluded:
 	--   'w' == window function
 	-- https://www.postgresql.org/docs/15/catalog-pg-proc.html
-	where p.prokind in ('f', 'p')
+	where p.prokind in ('f', 'p', 'a')
 	union
 	select
 		'pg_class'::regclass as "classid",
