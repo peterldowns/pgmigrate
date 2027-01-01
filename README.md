@@ -531,7 +531,7 @@ pgmigrate uses session/advisory locks to make sure that your migrations are only
 * Please report an issue here explaining which query/statement failed and which timeout caused the failure.
 
 ## Dealing with complex dependencies between schema objects
-In some databases, the dependencies betwen schema objects can be quite complex.
+In some databases, the dependencies between schema objects can be quite complex.
 For instance, you may have tables that have columns with check constraints that
 use functions that query other tables. In this situation, the SQL emitted by
 `pgmigrate dump` may not be applicable with `psql -f`. You can work around this
